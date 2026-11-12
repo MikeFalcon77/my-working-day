@@ -343,13 +343,24 @@ def _throttled(err: str) -> bool:
     return any(x in err for x in ("RATE_LIMITED", "429", "throttl", "Too Many Requests"))
 
 
+SERVER_ERROR_RE = re.compile(
+    r"INTERNAL_ERROR|graphStatusCode'?\"?:\s*5\d\d|Service Unavailable|Bad Gateway|Gateway Timeout"
+    r"|timed out|no response content", re.I)
+
+
+def server_error(err: str) -> bool:
+    """Transient failure on the server side (Graph 5xx, connector timeouts) — same call may succeed later."""
+    return bool(SERVER_ERROR_RE.search(err))
+
+
 def _retryable(err: str) -> bool:
     return (err.startswith(("fetcher did not make", "MCP servers not connected"))
             or "with different args" in err or _throttled(err)
             # the fetcher model changed a value's type (e.g. limit "25"): the tool rejected it
             or "Input validation error" in err or "-32602" in err
             # transient Graph/server failures
-            or "please try again" in err.lower() or "temporarily unavailable" in err.lower())
+            or "please try again" in err.lower() or "temporarily unavailable" in err.lower()
+            or server_error(err))
 
 
 class Gateway:
@@ -384,12 +395,12 @@ class Gateway:
                 results = list(pool.map(lambda c: self._claude().call_many(c), chunks))
             out = [o for chunk in results for o in chunk]
             # Same fixed args are safe to retry: skipped calls, a server that failed to connect, args the
-            # fetcher changed (re-verified), and Graph throttling (with backoff).
+            # fetcher changed (re-verified), Graph throttling and 5xx/timeouts (with backoff).
             for attempt in range(int(self.fetcher.get("retries", 3))):
                 retry_idx = [i for i, o in enumerate(out) if not o.ok and _retryable(o.error or "")]
                 if not retry_idx:
                     break
-                if any(_throttled(out[i].error or "") for i in retry_idx):
+                if any(_throttled(out[i].error or "") or server_error(out[i].error or "") for i in retry_idx):
                     time.sleep(float(self.fetcher.get("throttle_backoff_s", 20)) * (attempt + 1))
                 chunks = [retry_idx[i : i + size] for i in range(0, len(retry_idx), size)]
                 with ThreadPoolExecutor(max_workers=max(1, par // 2)) as pool:

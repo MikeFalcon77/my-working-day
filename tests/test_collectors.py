@@ -506,3 +506,16 @@ def test_working_day_boundary():
     assert d.contains(datetime.fromisoformat("2026-11-11T01:35:00+02:00"))      # night work: same working day
     assert not d.contains(datetime.fromisoformat("2026-11-10T00:05:00+02:00"))  # previous working day
     assert d.template_vars()["after_end_date"] == "2026-11-12"
+
+
+def test_server_errors_are_retryable():
+    from mwd.mcp_gateway import _retryable, server_error
+
+    graph_503 = ("[{'code': 'INTERNAL_ERROR', 'message': 'INTERNAL_ERROR: Failed to search messages', "
+                 "'details': {'graphErrorCode': 'UnknownError', 'graphStatusCode': 503}}]")
+    for err in (graph_503, "['The operation timed out.']",
+                "[{'code': 'INTERNAL_ERROR', 'message': 'INTERNAL_ERROR: Graph API Error: no response content'}]"):
+        assert server_error(err) and _retryable(err)
+    # a permanent error (bad query) is not a server outage and is not retried
+    assert not server_error("Graph API Error: BadRequest: invalid filter")
+    assert not _retryable("Graph API Error: BadRequest: invalid filter")

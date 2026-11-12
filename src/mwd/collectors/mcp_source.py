@@ -9,7 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from ..config import render_template
-from ..mcp_gateway import CallOutcome, Gateway, ToolCall
+from ..mcp_gateway import CallOutcome, Gateway, ToolCall, server_error
 from ..models import Event, SourceResult, clip, stable_id
 from ..timeutil import Day, parse_ts, to_local_iso
 from .base import first_path, get_path
@@ -116,6 +116,12 @@ def collect_mcp(source: str, day: Day, src: dict[str, Any], cfg: dict[str, Any])
     mark_bulk(res, int(src.get("bulk_threshold", 0)))
     if not any_ok:
         res.status = "error"
+        errors = [o.error or "" for outs in collected.values() for o in outs]
+        if errors and all(server_error(e) for e in errors):
+            # Shown by the CLI (last warning): the server side is down, nothing to fix locally.
+            res.warnings.append(f"сервер MCP «{src.get('claude_server') or source}» отвечает ошибками "
+                                f"(5xx/INTERNAL_ERROR/таймауты) на все {len(errors)} вызовов — сбой на его стороне; "
+                                f"повторите позже: mwd run --refresh {source}")
     elif any(not o.ok for outs in collected.values() for o in outs):
         res.status = "partial"
     return res
