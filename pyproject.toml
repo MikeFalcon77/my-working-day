@@ -1,0 +1,32 @@
+[project]
+name = "mwd"
+dynamic = ["version"]
+description = "My working day: deterministic activity collection + LLM daily summary report"
+requires-python = ">=3.12"
+dependencies = [
+    "jinja2>=3.1",
+    "mcp>=2.3",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+telegram = ["telethon>=1.36"]
+
+[project.scripts]
+mwd = "mwd.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/mwd/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mwd"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

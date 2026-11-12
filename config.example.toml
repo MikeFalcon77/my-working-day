@@ -1,0 +1,22 @@
+# Technical overrides (optional). Copy to ~/.config/mwd/config.toml and keep only what you change.
+# Personal settings (who you are, your chats/repos/projects, enabled sources) go to
+# ~/.config/mwd/personal.yaml — create it with `mwd init`. Defaults: src/mwd/default_config.toml.
+
+[llm]
+claude_model = "claude-sonnet-5-5"
+claude_effort = "high"
+timeout_s = 900
+
+[mcp_fetcher]
+model = "claude-haiku-5-5"   # executes the fixed MCP calls; its text is ignored
+parallel = 4
+retries = 3
+
+# Another company's Bitbucket / Atlassian MCP endpoints:
+# [sources.bitbucket]
+# url = "https://mcp.example.com/bitbucket/"
+# web_host = "git.example.com"
+# remote_hosts_re = "git\\.example\\.com"
+# [sources.jira]
+# url = "https://mcp.example.com/jira/"
+# url_template = "https://jira.example.com/browse/{key}"

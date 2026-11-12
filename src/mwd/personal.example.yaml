@@ -1,0 +1,59 @@
+# Личные настройки mwd. Проще всего создать командой `mwd init` (спросит и заполнит сам),
+# либо скопировать в ~/.config/mwd/personal.yaml и заполнить вручную.
+# Порядок применения: default_config.toml < config.toml < personal.yaml
+
+me:
+  name: Ivan Ivanov                       # как в Teams/Outlook (по нему узнаём мои сообщения)
+  email: Ivan.Ivanov@example.com          # рабочая почта (адресат писем, отправитель в Teams)
+  github: ivanivanov                      # логин GitHub
+  git_author_pattern: 'ivanivanov|ivan\.ivanov@example\.com'   # regex по «Имя <email>» автора коммита
+  timezone: Europe/Berlin                 # границы дня; по умолчанию — системная зона
+  day_starts_at: "05:00"                  # когда начинается рабочий день: работа до 05:00 — это ещё вчера
+  usual_hours: "10:00–19:00"              # обычный режим; выводы отмечают только отклонения от него
+
+report:
+  language: ru
+  llm: claude                             # claude | codex | none
+  # dir: ~/.local/share/mwd/reports       # куда класть HTML-отчёты
+  # data_dir: ~/.local/share/mwd/data     # кэш сырых данных
+
+sources:                                  # true — включён, false — выключен
+  claude_code: true
+  codex: true
+  git: true
+  github: true
+  browser: true
+  m365: true
+  jira: true
+  confluence: true
+  bitbucket: true
+  telegram: false
+  discord: false
+
+git:
+  roots: [~/projects]                     # где искать локальные репозитории (глубина 2)
+
+github:
+  search_extra: ""                        # доп. квалификаторы поиска, напр. "org:myorg"
+  orgs_in_browser: [myorg]                # чьи PR/issues считаются рабочими в истории браузера
+
+jira:
+  projects: [PROJ]                        # ключи проектов Jira (чтобы ADR-0011 и т.п. не путались с задачами)
+
+bitbucket:
+  repos: []                               # "PROJECT/repo", которые сканировать всегда
+
+teams:
+  extra_chats: []                         # чаты, которые поиск не видит: id или ссылка «Copy link»
+  broadcast_reply_window_h: 3             # ответ в «объявлении для всех» засчитывается в течение N часов
+
+mail:
+  automated_senders: []                   # доп. автоматические отправители (подстрока адреса)
+
+telegram:                                 # учитываются только чаты, где я писал в этот день
+  include_groups: []                      # белый список групп (точные названия)
+  include_people: []                      # явные люди: имя контакта или @username
+  exclude_chats: []                       # исключить всегда
+  people_from_repos: []                   # «люди проекта»: аккаунты GitHub, напр. org/repo
+  people_local_repos: []                  # «люди проекта»: авторы коммитов локального репо
+  include_incoming: false                 # учитывать и входящие в этих чатах

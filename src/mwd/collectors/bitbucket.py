@@ -1,0 +1,211 @@
+"""Bitbucket Server (host from config: sources.bitbucket.web_host) via the corp MCP server.
+
+The MCP exposes only per-repo endpoints, so this collector works in deterministic rounds:
+  0. resolve repos: config list ∪ <web_host> links in today's events ∪ git remotes of
+     today's AI-session folders; personal forks are resolved to their origin (get_repository);
+  1. list_pull_requests per repo (+ get_pull_request for PR links seen in today's events);
+  2. get_pull_request_activities for PRs updated today where I'm author/reviewer/participant.
+Every call's arguments are derived from config or previously fetched data — never from a model.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections import Counter
+from typing import Any
+
+from ..mcp_gateway import Gateway, ToolCall
+from ..models import Event, SourceResult, clip, stable_id
+from ..timeutil import Day, parse_ts, to_local_iso
+
+def web_re(host: str) -> re.Pattern[str]:
+    return re.compile(
+        re.escape(host) + r"/(?:projects/([A-Za-z0-9_.-]+)|users/([A-Za-z0-9_.-]+))/repos/([A-Za-z0-9_.-]+)"
+        r"(?:/pull-requests/(\d+))?"
+    )
+
+
+def remote_re(ssh_hosts: str) -> re.Pattern[str]:
+    return re.compile(r"(?:" + ssh_hosts + r")(?::\d+)?/(?:scm/)?(~?[A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+
+ACTION_KIND = {
+    "OPENED": ("bb_pr_opened", "opened"),
+    "MERGED": ("bb_pr_merged", "merged"),
+    "DECLINED": ("bb_pr_declined", "declined"),
+    "APPROVED": ("bb_pr_approved", "approved"),
+    "UNAPPROVED": ("bb_pr_review", "unapproved"),
+    "REVIEWED": ("bb_pr_review", "needs work on"),
+    "COMMENTED": ("bb_pr_comment", "commented on"),
+    "RESCOPED": ("bb_pr_push", "pushed to"),
+    "UPDATED": ("bb_pr_updated", "updated"),
+    "REOPENED": ("bb_pr_opened", "reopened"),
+}
+
+
+def _repo_key(project: str, slug: str) -> str:
+    return f"{project.upper()}/{slug}"
+
+
+def discover(day: Day, src: dict[str, Any], context: list[Event]) -> tuple[list[str], set[tuple[str, int]], list[str]]:
+    """Return (repos ordered by relevance, explicit PR refs, notes)."""
+    counts: Counter[str] = Counter()
+    prs: set[tuple[str, int]] = set()
+    notes: list[str] = []
+    host = src.get("web_host") or ""
+    WEB_RE = web_re(host) if host else None
+    REMOTE_RE = remote_re(src.get("remote_hosts_re") or re.escape(host)) if host else None
+    for e in context:
+        blob = " ".join([e.title, e.body, e.url or "", json.dumps(e.meta, ensure_ascii=False, default=str)])
+        for proj, user, slug, pr in (WEB_RE.findall(blob) if WEB_RE else []):
+            key = _repo_key(proj or f"~{user}", slug)
+            counts[key] += 1
+            if pr:
+                prs.add((key, int(pr)))
+    cwds = {e.meta.get("cwd") for e in context if e.kind == "ai_session" and e.meta.get("cwd")}
+    for cwd in sorted(c for c in cwds if c):
+        try:
+            url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        m = REMOTE_RE.search(url) if REMOTE_RE else None
+        if m:
+            counts[_repo_key(m.group(1), m.group(2))] += 3
+    configured = [_repo_key(*r.split("/", 1)) for r in src.get("repos", []) if "/" in r]
+    ordered = configured + [k for k, _ in counts.most_common() if k not in configured]
+    cap = int(src.get("max_repos", 12))
+    if len(ordered) > cap:
+        notes.append(f"{len(ordered) - cap} discovered repos skipped (max_repos={cap}): {ordered[cap:][:8]}")
+    return ordered[:cap], prs, notes
+
+
+def _result(payloads: list[Any]) -> dict[str, Any] | None:
+    for p in payloads:
+        if isinstance(p, dict):
+            return p.get("result", p)
+    return None
+
+
+def _is_me(user: dict[str, Any] | None, me: str) -> bool:
+    return bool(user) and me.lower() in ((user.get("emailAddress") or "").lower(), (user.get("name") or "").lower())
+
+
+def _pr_url(pr: dict[str, Any]) -> str | None:
+    links = (pr.get("links") or {}).get("self") or []
+    return links[0].get("href") if links else None
+
+
+def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
+    res = SourceResult("bitbucket", raw={"repos": [], "rounds": {}})
+    me = cfg["identity"]["email"]
+    gw = Gateway(src, cfg["mcp_fetcher"])
+    repos, pr_refs, notes = discover(day, src, cfg.get("_context_events", []))
+    res.warnings += notes
+
+    # Round 0: personal forks -> origin repo (PRs live upstream).
+    forks = [r for r in repos if r.startswith("~")]
+    if forks:
+        outs = gw.call_many([ToolCall("get_repository", {"project_key": r.split("/")[0], "repo_slug": r.split("/")[1]})
+                             for r in forks])
+        for r, out in zip(forks, outs):
+            origin = (_result(out.payloads) or {}).get("origin") if out.ok else None
+            if origin:
+                up = _repo_key(origin["project"]["key"], origin["slug"])
+                repos = [up if x == r else x for x in repos]
+            elif not out.ok:
+                res.warnings.append(f"get_repository {r}: {out.error}")
+    repos = list(dict.fromkeys(repos))
+    res.raw["repos"] = repos
+    if not repos:
+        res.warnings.append("no repositories to scan — add sources.bitbucket.repos in config")
+        return res
+
+    # Round 1: PR lists (+ explicitly referenced PRs).
+    max_pages = int(src.get("max_pages", 3))
+    prs: dict[tuple[str, int], dict[str, Any]] = {}
+    pending = [(r, 0, 1) for r in repos]
+    while pending:
+        calls = [ToolCall("list_pull_requests", {"project_key": r.split("/")[0], "repo_slug": r.split("/")[1],
+                                                 "state": "ALL", "limit": 25, "start": start}) for r, start, _ in pending]
+        outs = gw.call_many(calls)
+        nxt = []
+        for (r, _, page), out in zip(pending, outs):
+            if not out.ok:
+                res.warnings.append(f"list_pull_requests {r}: {out.error}")
+                continue
+            data = _result(out.payloads) or {}
+            values = data.get("values") or []
+            for pr in values:
+                prs[(r, pr["id"])] = pr
+            oldest = min((parse_ts(pr.get("updatedDate")) for pr in values), default=None)
+            if values and not data.get("isLastPage") and oldest and oldest >= day.start and page < max_pages:
+                nxt.append((r, data.get("nextPageStart", 0), page + 1))
+        pending = nxt
+    missing = sorted(ref for ref in pr_refs if ref not in prs)
+    if missing:
+        outs = gw.call_many([ToolCall("get_pull_request", {"project_key": r.split("/")[0], "repo_slug": r.split("/")[1],
+                                                           "pr_id": n}) for r, n in missing])
+        for ref, out in zip(missing, outs):
+            pr = _result(out.payloads) if out.ok else None
+            if pr and pr.get("id"):
+                prs[ref] = pr
+            elif not out.ok:
+                res.warnings.append(f"get_pull_request {ref[0]}#{ref[1]}: {out.error}")
+
+    def involved(pr: dict[str, Any]) -> bool:
+        people = [pr.get("author")] + (pr.get("reviewers") or []) + (pr.get("participants") or [])
+        return any(_is_me((p or {}).get("user"), me) for p in people)
+
+    todays = {k: pr for k, pr in prs.items() if day.contains(parse_ts(pr.get("updatedDate")))}
+    relevant = {k: pr for k, pr in todays.items() if involved(pr) or k in pr_refs}
+    res.raw["rounds"] = {"prs_listed": len(prs), "updated_today": len(todays), "relevant": len(relevant)}
+
+    # Round 2: activities of relevant PRs.
+    keys = sorted(relevant)
+    outs = gw.call_many([ToolCall("get_pull_request_activities", {"project_key": r.split("/")[0], "repo_slug": r.split("/")[1],
+                                                                  "pr_id": n, "limit": 50}) for r, n in keys])
+    for (r, n), out in zip(keys, outs):
+        pr = relevant[(r, n)]
+        url = _pr_url(pr)
+        branch = ((pr.get("fromRef") or {}).get("displayId"))
+        base = {"repo": r, "pr": n, "branch": branch, "state": pr.get("state"),
+                "author": ((pr.get("author") or {}).get("user") or {}).get("displayName")}
+        if not out.ok:
+            res.warnings.append(f"activities {r}#{n}: {out.error}")
+            acts = []
+        else:
+            acts = (_result(out.payloads) or {}).get("values") or []
+        others: Counter[str] = Counter()
+        mine = 0
+        for a in acts:
+            ts = parse_ts(a.get("createdDate"))
+            if not day.contains(ts):
+                continue
+            kind, verb = ACTION_KIND.get(a.get("action", ""), ("bb_pr_activity", a.get("action", "").lower()))
+            if not _is_me(a.get("user"), me):
+                others[verb] += 1
+                continue
+            mine += 1
+            comment = (a.get("comment") or {}).get("text") or ""
+            res.events.append(Event(
+                id=stable_id("bitbucket", r, n, a.get("id")), source="bitbucket", kind=kind,
+                ts=to_local_iso(ts), title=f"{verb} PR #{n} {pr.get('title', '')} ({r.split('/')[1]})",
+                body=clip(comment or pr.get("description") or "", 600), url=url, actor="me",
+                tags=[r], meta={**base, "action": a.get("action")},
+            ))
+        if others or (not mine and not acts):
+            ts = parse_ts(pr.get("updatedDate"))
+            summary = ", ".join(f"{v}×{c}" for v, c in others.most_common()) or "updated"
+            res.events.append(Event(
+                id=stable_id("bitbucket", r, n, "others"), source="bitbucket", kind="bb_pr_activity",
+                ts=to_local_iso(ts), title=f"PR #{n} {pr.get('title', '')} ({r.split('/')[1]}) — others: {summary}",
+                body=clip(pr.get("description") or "", 400), url=url, tags=[r],
+                meta={**base, "context_only": True, "others": dict(others)},
+            ))
+    if gw.used:
+        res.warnings.insert(0, f"transport: {gw.used}; repos: {', '.join(repos)}")
+    if any(w.startswith(("list_pull_requests", "activities")) for w in res.warnings):
+        res.status = "partial" if res.events else "error"
+    return res

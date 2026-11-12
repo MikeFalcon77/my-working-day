@@ -1,0 +1,12 @@
+"""Discord: not connected yet (bot token only sees servers it was added to; user tokens violate ToS)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..models import SourceResult
+from ..timeutil import Day
+
+
+def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
+    return SourceResult("discord", status="disabled", warnings=["Discord collector is a stub"])

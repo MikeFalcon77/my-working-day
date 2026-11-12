@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+config.toml
+data/
+reports/
+*.session
+personal.yaml
+.DS_Store

@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import os
+import tomllib
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+USER_CONFIG = Path("~/.config/mwd/config.toml").expanduser()
+
+
+def deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def load_config(explicit: str | None = None, personal: str | None = None) -> dict[str, Any]:
+    cfg = tomllib.loads(resources.files("mwd").joinpath("default_config.toml").read_text())
+    paths = [Path(explicit)] if explicit else [USER_CONFIG, Path("config.toml")]
+    loaded = []
+    for p in paths:
+        if p.exists():
+            cfg = deep_merge(cfg, tomllib.loads(p.read_text()))
+            loaded.append(str(p.resolve()))
+        elif explicit:
+            raise FileNotFoundError(p)
+    cfg["_config_files"] = loaded
+    load_dotenv(Path(".env"))
+    load_dotenv(Path("~/.config/mwd/.env").expanduser())  # installed tool: secrets live next to personal.yaml
+    from .personal import apply
+
+    return apply(cfg, personal)
+
+
+def load_dotenv(path: Path) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        os.environ.setdefault(k.strip(), v.strip().strip("'\""))
+
+
+def render_template(value: Any, variables: dict[str, str]) -> Any:
+    """Recursively substitute {name} placeholders in strings (unknown names are left as-is)."""
+    if isinstance(value, str):
+        out = value
+        for k, v in variables.items():
+            out = out.replace("{" + k + "}", v)
+        return out
+    if isinstance(value, dict):
+        return {k: render_template(v, variables) for k, v in value.items()}
+    if isinstance(value, list):
+        return [render_template(v, variables) for v in value]
+    return value

@@ -1,0 +1,239 @@
+# Built-in defaults. Override any key in ~/.config/mwd/config.toml or ./config.toml
+# (tables are deep-merged, arrays are replaced wholesale).
+#
+# Templates available in MCP call args: {date} {next_date} {start} {end}
+# {start_utc} {end_utc} {jql_start} {jql_end} {me_email} {me_name}
+
+# Personal values (who I am, my chats/repos/projects) live in personal.yaml — see personal.example.yaml.
+[identity]
+email = ""
+name = ""
+github_login = ""
+day_starts_at = "00:00"   # working-day boundary (personal.yaml: me.day_starts_at)
+
+[output]
+data_dir = "~/.local/share/mwd/data"        # raw caches: <data_dir>/<date>/...  (personal.yaml: report.data_dir)
+reports_dir = "~/.local/share/mwd/reports"  # <reports_dir>/<date>.html          (personal.yaml: report.dir)
+
+[llm]
+backend = "claude"                 # claude | codex | none
+claude_model = "claude-sonnet-5-5"
+claude_effort = "high"
+codex_model = "gpt-6-luna"
+codex_effort = "high"
+language = "ru"
+max_input_chars = 180000
+timeout_s = 900
+
+# Model used only to *execute* fixed MCP tool calls in transport = "claude".
+# Its own text output is ignored; data is taken from raw tool_result blocks.
+[mcp_fetcher]
+model = "claude-haiku-5-5"
+effort = "low"
+timeout_s = 300
+max_pages = 8
+batch_size = 6   # calls per fetcher run (large results fill the fetcher's context)
+parallel = 4     # concurrent fetcher runs per source (a source may override)
+retries = 3
+throttle_backoff_s = 20
+
+[sources.claude_code]
+enabled = true
+root = "~/.claude/projects"
+exclude_cwd_prefixes = ["/private/var/folders", "/private/tmp", "/tmp"]
+max_prompts_per_session = 40
+
+[sources.codex]
+enabled = true
+root = "~/.codex/sessions"
+index = "~/.codex/session_index.jsonl"
+exclude_cwd_prefixes = ["/private/var/folders", "/var/folders"]
+max_prompts_per_session = 40
+
+[sources.git]
+enabled = true
+roots = ["~/projects", "~/work"]
+max_depth = 2
+# Extended regex (case-insensitive) against "Name <email>" of the commit author (personal.yaml: me.git_author_pattern).
+author_pattern = ""
+
+[sources.github]
+enabled = true
+# Extra search qualifiers appended to involves:@me (e.g. "org:acme").
+search_extra = ""
+
+[sources.discord]
+enabled = false
+
+[sources.browser]
+enabled = true
+chrome_dir = "~/Library/Application Support/Google/Chrome"   # all profiles (Default, Profile N)
+max_dwell_min = 15
+skip_pattern = "/(login|logout)|samlsso|oauth|/secure/Dashboard|/plugins/servlet/(samlsso|oauth)"
+# Only URLs matching `like` are read from history; `pattern` classifies them, `id` names the page.
+rules = [
+  { site = "jira", like = "https://jira.example.com/browse/%", pattern = "jira\\.example\\.com/browse/([A-Z][A-Z0-9]+-\\d+)", id = "\\1", kind = "jira_view", label = "открыл Jira" },
+  { site = "confluence", like = "https://confluence.example.com/%", pattern = "confluence\\.example\\.com/(display/[^?#]+|pages/viewpage\\.action\\?pageId=\\d+|spaces/[^?#]+/pages/\\d+)", id = "\\1", kind = "confluence_view", label = "открыл Confluence", strip_query = false },
+  { site = "bitbucket", like = "https://git.example.com/projects/%", pattern = "git\\.example\\.com/projects/([^/]+)/repos/([^/]+)/pull-requests/(\\d+)", id = "\\1/\\2#\\3", kind = "bb_pr_view", label = "открыл PR" },
+]
+
+[sources.telegram]
+enabled = false
+# Get api_id/api_hash at https://my.telegram.org -> API development tools.
+# Secrets come from env MWD_TELEGRAM_API_ID / MWD_TELEGRAM_API_HASH (or .env).
+session_file = "~/.config/mwd/telegram"
+exclude_chats = []          # chat titles or numeric ids (always skipped)
+# Allowlist mode (enabled when any of these is set): only these groups + 1:1 chats with people
+# of the listed code projects (GitHub accounts + local commit authors) + include_people.
+include_groups = []         # exact group titles
+include_people = []         # contact names or @usernames
+people_from_repos = []      # e.g. ["acme/widgets"]
+people_local_repos = []     # e.g. ["~/projects/widgets"] (commit author names)
+include_incoming = false    # also capture messages others sent in chats where I wrote
+
+# ---------------------------------------------------------------- MCP sources
+# transport: "direct" (Python MCP SDK over HTTP, no LLM involved)
+#            "claude" (headless `claude -p`, fixed calls, raw tool_result capture)
+#            "auto"   (direct, fall back to claude on connect/auth failure)
+#
+# Each call: tool, args, kind, and a field map (dot paths, first non-empty wins).
+# `items` is a dot path to the list inside the tool's JSON result; when omitted,
+# every JSON object found in the result is treated as an item.
+
+[sources.m365]
+enabled = true
+transport = "claude"
+claude_server = "claude.ai Microsoft 365"
+parallel = 2       # Graph throttles bursts of searches
+# Graph search misses messages: read the history of known chats directly (chats seen today, chats
+# where I wrote in the last registry_days, plus extra_chats — chat ids or Teams "Copy link" URLs).
+chat_backfill = true
+registry_days = 14
+extra_chats = []
+# Teams meetings: confirm attendance from callEnded participants in the meeting chat.
+attendance = true
+# Teams messages addressed to everyone (broadcasts): kept in a separate slot, not counted as my
+# time, unless I replied in that chat afterwards. Channel posts are always broadcasts.
+broadcast_reply_window_h = 3   # my message in that chat within N hours = I replied
+broadcast_patterns = [
+  "@(everyone|all|channel|here|team)\\b",
+  "everyone",
+  "^\\s*(hi |hello |dear )?(all|everyone|colleagues|team|folks|guys)\\b",
+  "(^|\\W)(коллеги|всем|всех|друзья|команда)(\\W|$)",
+]
+
+[[sources.m365.calls]]
+id = "calendar"
+tool = "mcp__claude_ai_Microsoft_365__outlook_calendar_search"
+args = { query = "*", afterDateTime = "{start}", beforeDateTime = "{end}", limit = 25, order = "oldest" }
+paginate = "offset"
+kind = "meeting"
+map = { id = ["id"], title = ["subject"], ts = ["start.dateTime"], end = ["end.dateTime"], url = ["webLink"], actor = ["organizerName", "organizer"], body = ["location"] }
+skip_if = { isCancelled = true }
+meta = ["uri", "attendees", "isOrganizer", "showAs", "location", "isAllDay"]
+
+[[sources.m365.calls]]
+id = "mail_sent"
+tool = "mcp__claude_ai_Microsoft_365__outlook_email_search"
+args = { folderName = "Sent Items", afterDateTime = "{start}", beforeDateTime = "{end}", limit = 25 }
+paginate = "offset"
+kind = "email_sent"
+map = { id = ["id"], title = ["subject"], ts = ["sentDateTime", "receivedDateTime"], url = ["webLink"], actor = ["senderName"], body = ["summary"] }
+meta = ["recipients", "hasAttachments"]
+reclassify = [
+  { field = "subject", match = "^(Accepted|Declined|Tentative|Принято|Отклонено|Под вопросом|Canceled|Отменено):", kind = "email_calendar_reply", context_only = true },
+]
+
+# Mail addressed to me directly (To/CC/BCC — not via distribution lists), any folder.
+# Automated senders become "email_notification" (context only); people -> "email_received".
+[[sources.m365.calls]]
+id = "mail_to_me"
+window_hours = 3
+tool = "mcp__claude_ai_Microsoft_365__outlook_email_search"
+args = { recipient = "{me_email}", afterDateTime = "{start}", beforeDateTime = "{end}", limit = 25 }
+paginate = "offset"
+max_pages = 8
+kind = "email_received"
+map = { id = ["id"], title = ["subject"], ts = ["receivedDateTime"], url = ["webLink"], actor = ["senderName", "sender"], body = ["summary"] }
+meta = ["sender", "isRead", "importance", "hasAttachments"]
+skip_if_self = "sender"   # my own mail is already in mail_sent
+reclassify = [
+  { field = "sender", match = "^(no-?reply|noreply|do-?not-?reply|notifications?@|mailer|jira@|confluence@|bitbucket@|jenkins@|helpdesk|servicedesk|calendar-notification)|@(github\\.com|atlassian\\.net|zoom\\.us)$", kind = "email_notification", context_only = true },
+  { field = "subject", match = "^(Accepted|Declined|Tentative|Принято|Отклонено|Под вопросом):", kind = "email_notification", context_only = true },
+  # Meeting invitations (body is just the Teams/Zoom join block) are calendar, not correspondence.
+  { field = "summary", match = "(Microsoft Teams (Need help|meeting)|Join the meeting now|Meeting ID:|Присоединиться к собранию|zoom\\.us/j/)", kind = "email_invite", context_only = true },
+  # Unread mail from people: no time spent on it (isRead is the state at collection time).
+  { field = "isRead", equals = false, context_only = true, meta = { unread = true } },
+]
+
+[[sources.m365.calls]]
+id = "teams_sent"
+window_hours = 1   # search pagination is unstable: query hour by hour
+tool = "mcp__claude_ai_Microsoft_365__chat_message_search"
+args = { query = "*", sender = "{me_email}", afterDateTime = "{start}", beforeDateTime = "{end}", limit = 25 }
+paginate = "offset"
+kind = "teams_message"
+map = { id = ["id"], title = ["subject", "summary"], ts = ["createdDateTime"], url = ["webUrl"], actor = ["from.displayName"], body = ["summary"] }
+meta = ["id", "chatId", "channelUri"]
+
+[[sources.m365.calls]]
+id = "teams_to_me"
+window_hours = 3   # incoming = context; fewer calls vs Graph throttling
+tool = "mcp__claude_ai_Microsoft_365__chat_message_search"
+args = { query = "*", recipient = "{me_email}", afterDateTime = "{start}", beforeDateTime = "{end}", limit = 25 }
+paginate = "offset"
+max_pages = 6
+kind = "teams_received"
+map = { id = ["id"], title = ["subject", "summary"], ts = ["createdDateTime"], url = ["webUrl"], actor = ["from.displayName"], body = ["summary"] }
+meta = ["id", "chatId", "channelUri"]
+
+# Corp Atlassian / Bitbucket MCP servers (need VPN). They require OAuth, which lives in
+# Claude Code, so transport = "claude" (fixed calls + raw tool_result capture + args check).
+[sources.jira]
+enabled = true
+transport = "claude"
+url = "https://mcp.example.com/jira/"
+claude_server = "jira"
+
+# Only my own actions count: changelog entries and comments authored by me (see collectors/jira.py).
+# Candidates: issues involving me updated in a widened window (Jira evaluates dates in the server
+# timezone) + issues I opened in the browser that day.
+# No upper bound: `updated` is the issue's *latest* change, so an issue I touched that day and
+# someone touched later would drop out when re-running a past day. Oldest first under the cap.
+candidate_jql = "(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser() OR worklogAuthor = currentUser()) AND updated >= \"{prev_date}\" ORDER BY updated ASC"
+url_template = "https://jira.example.com/browse/{key}"
+# Jira project keys treated as issues in other sources' text (besides keys seen in Jira/browser that day).
+projects = []   # personal.yaml: jira.projects
+max_issues = 150
+batch_size = 6
+
+[sources.confluence]
+enabled = true
+transport = "claude"
+url = "https://mcp.example.com/confluence/"
+claude_server = "confluence"
+
+# confluence_search returns no timestamps, so pages are listed without a time on the timeline.
+[[sources.confluence.calls]]
+id = "pages_touched"
+tool = "confluence_search"
+args = { query = "contributor = currentUser() AND lastmodified >= \"{date}\" AND lastmodified < \"{after_end_date}\"", limit = 50 }
+kind = "confluence_page"
+# "contributor" = ever edited, "lastmodified" = edited by anyone: not proof of MY edit that day.
+context_only = true
+map = { id = ["id"], title = ["title"], ts = ["updated", "created"], url = ["url"], body = ["content.value"] }
+meta = ["space.key", "space.name", "type"]
+
+# Bitbucket MCP has no "my PRs" endpoint: PRs are listed per repo. Repos come from this list,
+# from git.example.com links in the day's events, and from git remotes of AI-session folders
+# (personal forks are resolved to their origin repo).
+[sources.bitbucket]
+enabled = true
+transport = "claude"
+url = "https://mcp.example.com/bitbucket/"
+claude_server = "bitbucket"
+web_host = "git.example.com"                          # PR links in messages/browser
+remote_hosts_re = "git\\.example\\.com"       # git remotes of local clones
+batch_size = 3
+repos = []   # "PROJECT/repo" — personal.yaml: bitbucket.repos
+max_repos = 12

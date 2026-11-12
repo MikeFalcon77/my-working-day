@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мой день · {{ date }}</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f5f2; --surface: #fcfcfb; --surface-2: #f0efec; --border: #e2e0da;
+  --text: #0b0b0b; --text-2: #52514e; --muted: #7d7b75; --accent: #2a78d6;
+  --s-m365: #2a78d6; --s-jira: #eb6834; --s-confluence: #1baf7a; --s-github: #eda100;
+  --s-bitbucket: #e87ba4; --s-claude_code: #008300; --s-codex: #6250d6; --s-telegram: #e34948; --s-browser: #7d7b75; --s-discord: #7d7b75;
+  --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
+  --bar: #2a78d6; --grid: #e9e7e2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #121211; --surface: #1a1a19; --surface-2: #232321; --border: #33332f;
+    --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e86; --accent: #3987e5;
+    --s-m365: #3987e5; --s-jira: #d95926; --s-confluence: #199e70; --s-github: #c98500;
+    --s-bitbucket: #d55181; --s-claude_code: #008300; --s-codex: #9085e9; --s-telegram: #e66767; --s-browser: #8f8e86;
+    --bar: #3987e5; --grid: #2a2a27;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121211; --surface: #1a1a19; --surface-2: #232321; --border: #33332f;
+  --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e86; --accent: #3987e5;
+  --s-m365: #3987e5; --s-jira: #d95926; --s-confluence: #199e70; --s-github: #c98500;
+  --s-bitbucket: #d55181; --s-claude_code: #008300; --s-codex: #9085e9; --s-telegram: #e66767; --s-browser: #8f8e86;
+  --bar: #3987e5; --grid: #2a2a27;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; }
+a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+h1 { font-size: 26px; line-height: 1.25; margin: 4px 0 8px; font-weight: 650; }
+h2 { font-size: 16px; margin: 0 0 12px; font-weight: 650; }
+.eyebrow { color: var(--muted); font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+section { margin-top: 20px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 18px; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+.kpi .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.kpi .l { color: var(--text-2); font-size: 12px; }
+.kpi .s { color: var(--muted); font-size: 12px; }
+.summary p { margin: 0 0 10px; color: var(--text); }
+.totals { display: flex; gap: 18px; flex-wrap: wrap; align-items: baseline; margin: 2px 0 10px; color: var(--text-2); }
+.totals b { color: var(--text); font-size: 20px; font-variant-numeric: tabular-nums; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border: 1px solid var(--border);
+  border-radius: 999px; font-size: 12px; color: var(--text-2); background: var(--surface); cursor: pointer; user-select: none; }
+.chip .dot, .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.chip[aria-pressed="false"] { opacity: .45; }
+.status-ok { color: var(--good); } .status-partial { color: var(--serious); }
+.status-error, .status-not_ready { color: var(--critical); } .status-disabled { color: var(--muted); }
+.warn.fix { white-space: pre-wrap; color: var(--text); }
+ul.items { list-style: none; padding: 0; margin: 0; }
+ul.items > li { padding: 10px 0; border-top: 1px solid var(--border); }
+ul.items > li:first-child { border-top: 0; padding-top: 0; }
+.it-title { font-weight: 600; }
+.it-ws { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.it-details { color: var(--text-2); margin-top: 2px; }
+details.ev { margin-top: 6px; }
+details.ev summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.evlist { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.evlist li { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
+.evlist .tm { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.evlist .jump { cursor: pointer; color: var(--text-2); }
+.evlist .jump:hover { color: var(--text); text-decoration: underline; }
+.insight { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.insight:first-child { border-top: 0; padding-top: 0; }
+.insight .ico { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center;
+  font-size: 13px; font-weight: 700; color: #fff; }
+.ico.positive { background: var(--good); } .ico.risk { background: var(--critical); }
+.ico.pattern { background: var(--accent); } .ico.suggestion { background: var(--serious); }
+.itype { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+/* timeline */
+.tl-wrap { overflow-x: auto; }
+#timeline { display: block; min-width: 760px; width: 100%; }
+#timeline text { fill: var(--text-2); font-size: 11px; }
+#timeline .lane-label { fill: var(--text); font-size: 12px; }
+#timeline .gridline { stroke: var(--grid); }
+#timeline .mark { cursor: pointer; stroke: var(--surface); stroke-width: 2; }
+#timeline .mark:hover, #timeline .mark.hl { stroke: var(--text); }
+#tip { position: fixed; pointer-events: none; z-index: 10; max-width: 360px; background: var(--surface);
+  color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+#tip .tt { font-weight: 600; } #tip .tm { color: var(--muted); }
+/* allocation bars */
+.alloc-row { display: grid; grid-template-columns: minmax(110px, 34%) 1fr 64px; gap: 10px; align-items: center; padding: 4px 0; }
+.alloc-row .lab { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alloc-row .track { height: 14px; }
+.alloc-row .fill { height: 14px; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 2px; }
+.alloc-row .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+/* table */
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.filters input, .filters select { background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; font: inherit; }
+.filters input { flex: 1 1 220px; }
+.tbl-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--border);
+  cursor: pointer; white-space: nowrap; }
+td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr.row { cursor: pointer; } tr.row:hover td { background: var(--surface-2); }
+tr.flash td { background: color-mix(in srgb, var(--accent) 18%, transparent) !important; }
+tr.detail td { background: var(--surface-2); white-space: pre-wrap; color: var(--text-2); font-size: 12.5px; }
+td.tm { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-2); }
+.kind { color: var(--muted); white-space: nowrap; }
+.warn { color: var(--text-2); font-size: 12px; margin: 4px 0 0 18px; }
+.foot { color: var(--muted); font-size: 12px; margin-top: 28px; }
+.empty { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow"><span id="hdr-date"></span><span id="hdr-span"></span><span id="hdr-model"></span></div>
+    <h1 id="headline"></h1>
+    <div class="totals" id="totals"></div>
+    <div id="srcchips" class="eyebrow"></div>
+  </header>
+  <div class="kpis" id="kpis"></div>
+
+  <section class="card summary"><h2>Саммари</h2><div id="summary"></div></section>
+
+  <section class="grid2">
+    <div class="card"><h2>✅ Сделано</h2><ul class="items" id="done"></ul></div>
+    <div class="card"><h2>🔄 В процессе</h2><ul class="items" id="in_progress"></ul></div>
+  </section>
+
+  <section class="card">
+    <h2>Таймлайн дня</h2>
+    <div class="tl-wrap"><svg id="timeline" role="img" aria-label="Таймлайн событий по источникам"></svg></div>
+    <div class="it-ws" style="margin:6px 0 0">Крупные точки — мои действия, мелкие бледные — контекст (уведомления, объявления, действия других). Встречи: сплошная полоса — был в звонке Teams (фактическое время), штриховка — присутствие не проверить (Zoom и т.п.), пунктирный контур — не был / отклонил.</div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>Распределение времени <span class="it-ws" id="alloc-total">оценка, мин</span></h2><div id="alloc"></div></div>
+    <div class="card"><h2>Потоки работы</h2><ul class="items" id="workstreams"></ul></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>💡 Выводы</h2><div id="insights"></div></div>
+    <div class="card"><h2>➡️ На завтра</h2><ul class="items" id="tomorrow"></ul></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>Встречи</h2><ul class="items" id="meetings"></ul></div>
+    <div class="card"><h2>Коммуникации</h2><div id="comms" class="summary"></div></div>
+  </section>
+
+  <section class="card" id="bc-card" hidden>
+    <h2>📢 Объявления «для всех» <span class="it-ws">@everyone, «коллеги…», каналы — не учитываются во времени, если я не ответил</span></h2>
+    <div id="broadcasts"></div>
+  </section>
+
+  <section class="card">
+    <h2>Все события <span class="it-ws" id="evcount"></span></h2>
+    <div class="filters">
+      <input id="q" type="search" placeholder="Поиск по заголовку, тексту, тегам…">
+      <select id="kind"><option value="">Все типы</option></select>
+    </div>
+    <div class="filters" id="srcfilter"></div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th data-k="ts">Время ▾</th><th data-k="source">Источник</th><th data-k="kind">Тип</th><th data-k="title">Событие</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table></div>
+  </section>
+
+  <section class="card"><h2>Источники</h2><div id="sources"></div></section>
+  <div class="foot" id="foot"></div>
+</div>
+<div id="tip" hidden></div>
+
+<script id="data" type="application/json">{{ data_json | safe }}</script>
+<script>
+(() => {
+const D = JSON.parse(document.getElementById('data').textContent);
+const S = D.summary || {};
+const EV = D.events;
+const byId = Object.fromEntries(EV.map(e => [e.id, e]));
+const LABEL = D.source_labels, ORDER = D.source_order;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// The working day may cross midnight (day_starts_at): times after it get a ⁺¹ mark.
+const hm = iso => iso ? iso.slice(11, 16) + (iso.slice(0, 10) > D.date ? '⁺¹' : '') : '';
+const DAY0 = Date.parse(D.day_start), DAY1 = D.day_end ? Date.parse(D.day_end) : DAY0 + 864e5;
+const START_H = +D.day_start.slice(11, 13) + (+D.day_start.slice(14, 16)) / 60;
+const BASE = DAY0 - START_H * 36e5;            // midnight of D.date in the report's own timezone
+const toH = iso => (Date.parse(iso) - BASE) / 36e5;   // hours since that midnight (may exceed 24)
+const inDay = iso => { const t = Date.parse(iso); return t >= DAY0 && t < DAY1; };
+const col = src => `var(--s-${src}, var(--muted))`;
+const fmtMin = m => m >= 60 ? `${Math.floor(m/60)} ч ${String(m%60).padStart(2,'0')} м` : `${m} м`;
+
+// ---------- header
+$('hdr-date').textContent = new Date(D.date + 'T12:00:00').toLocaleDateString('ru-RU', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+const st = D.stats;
+if (st.first_activity) $('hdr-span').textContent = `активность ${hm(st.first_activity)}–${hm(st.last_activity)}`;
+if (S._meta) $('hdr-model').textContent = `саммари: ${S._meta.model}`;
+$('headline').textContent = S.headline || 'Саммари не сгенерировано (--llm none или ошибка LLM)';
+const allocTotal = (S.time_allocation || []).reduce((a, x) => a + (x.minutes || 0), 0);
+$('totals').innerHTML =
+  `<span title="Объединение интервалов без двойного счёта: AI-сессии, подтверждённые звонки, просмотры рабочих страниц, ~3 мин на каждое моё действие">Активное время (по данным): <b>${fmtMin(st.active_minutes || 0)}</b></span>` +
+  (allocTotal ? `<span title="Сумма блока «Распределение времени» — оценка модели">Распределено (оценка): <b>${fmtMin(allocTotal)}</b></span>` : '') +
+  (st.first_activity ? `<span>Окно дня: <b>${hm(st.first_activity)}–${hm(st.last_activity)}</b></span>` : '');
+$('srcchips').innerHTML = D.sources.map(s => `<span title="${esc(s.warnings.join('\n'))}"><span class="dot" style="background:${col(s.source)}"></span> ${esc(LABEL[s.source]||s.source)} <b class="status-${s.status}">${s.status === 'ok' ? '✓' : s.status === 'disabled' ? '—' : s.status === 'partial' ? '◐' : s.status === 'not_ready' ? '✕ не готов' : '✕'}</b></span>`).join('');
+
+// ---------- KPIs
+const kpis = [
+  ['Встречи (подтв.)', fmtMin(st.meeting_minutes), `${st.meetings_attended} был · ${st.meetings_unknown} не проверить` + (st.meeting_minutes_unknown ? ` (${fmtMin(st.meeting_minutes_unknown)})` : '') + (st.meetings_missed ? ` · ${st.meetings_missed} пропущено/отклонено` : '') + (st.meetings_upcoming ? ` · ${st.meetings_upcoming} ещё впереди` : '')],
+  ['AI-агенты', fmtMin(st.ai_minutes), `${st.ai_sessions} сессий · ${st.ai_prompts} промптов`],
+  ['Код', `${st.commits}`, `моих коммитов (git) · ${st.prs} PR (${st.pr_actions ?? 0} действий` + (st.writes_via_agent ? `, ${st.writes_via_agent} через агентов` : '') + ')'],
+  ['Jira', `${st.jira_issues}`, `задач изменил/прокомментировал · ${st.jira_viewed||0} открывал`],
+  ['Сообщения', `${st.messages_sent}`, `моих (Teams + Telegram)` + (st.teams_broadcasts ? ` · ${st.teams_broadcasts} объявлений отдельно` : '')],
+  ['Почта', `${st.emails_sent}`, `отправлено · ${st.emails_received} от людей мне` + (st.emails_received_unread ? ` (${st.emails_received_unread} не прочитано)` : '') + ` · ${st.email_notifications||0} уведомлений`],
+  ['Переключения', `${st.context_switches}`, 'смен потока работы'],
+];
+$('kpis').innerHTML = kpis.map(([l,v,s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
+
+// ---------- summary text blocks
+const paras = t => (t||'').split(/\n{2,}|\n/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('') || '<p class="empty">—</p>';
+$('summary').innerHTML = paras(S.summary);
+$('comms').innerHTML = paras(S.communications);
+
+function evidence(ids) {
+  ids = (ids||[]).filter(i => byId[i]);
+  if (!ids.length) return '';
+  const lis = ids.map(i => byId[i]).sort((a,b) => a.ts < b.ts ? -1 : 1).map(e =>
+    `<li><span class="dot" style="background:${col(e.source)}"></span><span class="tm">${hm(e.ts)}</span>` +
+    `<span class="jump" data-id="${esc(e.id)}">${esc(e.title)}</span>` +
+    (e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener">↗</a>` : '') + `</li>`).join('');
+  return `<details class="ev"><summary>${ids.length} подтвержд. событий</summary><ul class="evlist">${lis}</ul></details>`;
+}
+function items(id, arr, extra) {
+  const el = $(id);
+  if (!arr || !arr.length) { el.innerHTML = '<li class="empty">нет</li>'; return; }
+  el.innerHTML = arr.map(x => `<li><span class="it-title">${esc(x.title || x.name)}</span>` +
+    (x.workstream ? `<span class="it-ws">${esc(x.workstream)}</span>` : '') +
+    (extra ? extra(x) : '') +
+    `<div class="it-details">${esc(x.details || x.description || x.takeaway || '')}</div>${evidence(x.evidence)}</li>`).join('');
+}
+items('done', S.done); items('in_progress', S.in_progress); items('tomorrow', S.tomorrow);
+items('meetings', S.meetings);
+items('workstreams', S.workstreams, x => x.minutes_estimate ? `<span class="it-ws">≈ ${fmtMin(x.minutes_estimate)}</span>` : '');
+
+const ICON = {positive: '+', risk: '!', pattern: '≈', suggestion: '→'};
+const TNAME = {positive: 'хорошо', risk: 'риск', pattern: 'паттерн', suggestion: 'совет'};
+$('insights').innerHTML = (S.insights||[]).map(i => `<div class="insight"><div class="ico ${esc(i.type)}" aria-hidden="true">${ICON[i.type]||'•'}</div><div><div class="itype">${TNAME[i.type]||esc(i.type)}</div><div class="it-title">${esc(i.title)}</div><div class="it-details">${esc(i.details)}</div></div></div>`).join('') || '<div class="empty">нет</div>';
+
+// ---------- time allocation (single series → one color, direct value labels)
+const alloc = (S.time_allocation||[]).filter(a => a.minutes > 0).sort((a,b) => b.minutes - a.minutes);
+if (alloc.length) $('alloc-total').textContent = `оценка модели · итого ${fmtMin(alloc.reduce((a, x) => a + x.minutes, 0))}`;
+const amax = Math.max(1, ...alloc.map(a => a.minutes));
+$('alloc').innerHTML = alloc.map(a => `<div class="alloc-row" title="${esc(a.category)}: ${a.minutes} мин"><div class="lab">${esc(a.category)}</div><div class="track"><div class="fill" style="width:${(a.minutes/amax*100).toFixed(1)}%"></div></div><div class="val">${fmtMin(a.minutes)}</div></div>`).join('') || '<div class="empty">нет данных</div>';
+
+// ---------- timeline
+const tip = $('tip');
+const ATT = {attended: '✓ был', not_attended: '✕ не был', unknown: '? не проверить'};
+function showTip(ev, e) {
+  tip.innerHTML = `<div class="tt">${esc(e.title)}</div><div class="tm">${esc(LABEL[e.source]||e.source)} · ${esc(e.kind)} · ${hm(e.ts)}${e.end ? '–'+hm(e.end) : ''}</div>` +
+    (e.kind === 'meeting' ? `<div>${esc(ATT[(e.meta||{}).attendance || 'unknown'])} — ${esc((e.meta||{}).attendance_reason || '')}${(e.meta||{}).call_minutes ? ` · звонок ${fmtMin(e.meta.call_minutes)}` : ''}</div>` : '') +
+    (e.body ? `<div>${esc(e.body.slice(0, 220))}${e.body.length > 220 ? '…' : ''}</div>` : '');
+  tip.hidden = false; moveTip(ev);
+}
+function moveTip(ev) {
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + w > innerWidth - 8) x = ev.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = ev.clientY - h - 14;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+function drawTimeline() {
+  const svg = $('timeline');
+  const laneOf = e => e.kind === 'meeting' ? 'meetings' : e.source;
+  const lanes = ['meetings', ...ORDER].filter(s => EV.some(e => laneOf(e) === s && !(e.meta||{}).ts_missing));
+  const laneCol = s => s === 'meetings' ? col('m365') : col(s);
+  const laneLabel = s => s === 'meetings' ? 'Встречи' : (LABEL[s] || s);
+  const endH = START_H + (DAY1 - DAY0) / 36e5;
+  const pts = EV.filter(e => inDay(e.ts));
+  let h0 = Math.max(Math.floor(START_H), Math.min(8, ...pts.map(e => Math.floor(toH(e.ts)))));
+  let h1 = Math.min(Math.ceil(endH), Math.max(20, ...pts.map(e => Math.ceil(Math.min(e.end ? toH(e.end) : toH(e.ts) + .01, endH)))));
+  const W = Math.max(760, svg.parentElement.clientWidth), LW = 118, PAD = 12, LH = 30, TOP = 22;
+  const H = TOP + lanes.length * LH + 8;
+  const x = h => LW + (h - h0) / (h1 - h0) * (W - LW - PAD);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
+  let g = '<defs>' + lanes.map(s => `<pattern id="hatch-${s}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="${laneCol(s)}" fill-opacity=".18"/><line x1="0" y1="0" x2="0" y2="6" stroke="${laneCol(s)}" stroke-width="2.5"/></pattern>`).join('') + '</defs>';
+  for (let h = h0; h <= h1; h++) {
+    g += `<line class="gridline" x1="${x(h)}" x2="${x(h)}" y1="${TOP-4}" y2="${H-6}"/>`;
+    if ((h1 - h0) <= 16 || h % 2 === 0) g += `<text x="${x(h)}" y="12" text-anchor="middle">${String(h % 24).padStart(2,'0')}:00${h >= 24 ? '⁺¹' : ''}</text>`;
+  }
+  lanes.forEach((s, i) => {
+    const y = TOP + i * LH + LH/2;
+    g += `<text class="lane-label" x="0" y="${y+4}">${esc(laneLabel(s))}</text>`;
+    const evs = pts.filter(e => laneOf(e) === s && !(e.meta||{}).ts_missing);
+    // spans (meetings, AI sessions) first, then point events on top
+    evs.forEach(e => {
+      const m = e.meta || {};
+      const att = e.kind === 'meeting' ? (m.attendance || 'unknown') : null;
+      const skippedMeeting = att === 'not_attended' || m.my_response === 'declined';
+      // Attended Teams meeting: the real call interval; otherwise the scheduled slot.
+      const spans = m.spans || (!skippedMeeting && m.call_start && m.call_end ? [[m.call_start, m.call_end]] : e.end ? [[e.ts, e.end]] : null);
+      if (!spans) return;
+      spans.forEach(([a, b]) => {
+        const xa = x(Math.max(toH(a), h0)), xb = x(Math.min(toH(b), h1)), w = Math.max(4, xb-xa);
+        if (skippedMeeting)
+          g += `<rect class="mark" data-id="${esc(e.id)}" x="${xa}" y="${y-7}" width="${w}" height="14" rx="4" fill="transparent" style="stroke:${laneCol(s)};stroke-width:1.5;stroke-dasharray:4 3"/>`;
+        else if (att === 'unknown')
+          g += `<rect class="mark" data-id="${esc(e.id)}" x="${xa}" y="${y-8}" width="${w}" height="16" rx="4" fill="url(#hatch-${s})"/>`;
+        else
+          g += `<rect class="mark" data-id="${esc(e.id)}" x="${xa}" y="${y-8}" width="${w}" height="16" rx="4" fill="${laneCol(s)}" fill-opacity="${att ? 0.9 : 0.6}"/>`;
+      });
+    });
+    evs.filter(e => !((e.meta||{}).spans || e.end)).forEach(e => {
+      const ctx = (e.meta||{}).context_only;  // others' activity, notifications, broadcasts
+      g += `<circle class="mark" data-id="${esc(e.id)}" cx="${x(toH(e.ts))}" cy="${y}" r="${ctx ? 3 : 5}" fill="${laneCol(s)}" fill-opacity="${ctx ? 0.35 : 1}"/>`;
+    });
+  });
+  const hn = toH(new Date().toISOString());
+  if (hn >= h0 && hn <= h1) g += `<line x1="${x(hn)}" x2="${x(hn)}" y1="${TOP-4}" y2="${H-6}" stroke="var(--critical)" stroke-dasharray="3 3"/>`;
+  svg.innerHTML = g;
+}
+drawTimeline();
+addEventListener('resize', () => { clearTimeout(drawTimeline._t); drawTimeline._t = setTimeout(drawTimeline, 120); });
+$('timeline').addEventListener('mousemove', ev => {
+  const id = ev.target.dataset && ev.target.dataset.id;
+  if (id) showTip(ev, byId[id]); else tip.hidden = true;
+});
+$('timeline').addEventListener('mouseleave', () => tip.hidden = true);
+$('timeline').addEventListener('click', ev => { const id = ev.target.dataset.id; if (id) jumpTo(id); });
+
+// ---------- events table
+const state = {q: '', kind: '', off: new Set(), sort: 'ts', dir: 1, open: new Set()};
+const kinds = [...new Set(EV.map(e => e.kind))].sort();
+$('kind').innerHTML += kinds.map(k => `<option>${esc(k)}</option>`).join('');
+const srcs = ORDER.filter(s => EV.some(e => e.source === s));
+$('srcfilter').innerHTML = srcs.map(s => `<span class="chip" role="button" aria-pressed="true" data-src="${s}"><span class="dot" style="background:${col(s)}"></span>${esc(LABEL[s]||s)} <span class="it-ws">${EV.filter(e => e.source===s).length}</span></span>`).join('');
+$('srcfilter').addEventListener('click', ev => {
+  const c = ev.target.closest('.chip'); if (!c) return;
+  const s = c.dataset.src;
+  state.off.has(s) ? state.off.delete(s) : state.off.add(s);
+  c.setAttribute('aria-pressed', !state.off.has(s));
+  renderTable();
+});
+$('q').addEventListener('input', ev => { state.q = ev.target.value.toLowerCase(); renderTable(); });
+$('kind').addEventListener('change', ev => { state.kind = ev.target.value; renderTable(); });
+document.querySelectorAll('th[data-k]').forEach(th => th.addEventListener('click', () => {
+  const k = th.dataset.k; state.dir = state.sort === k ? -state.dir : 1; state.sort = k; renderTable();
+}));
+function detail(e) {
+  const m = Object.assign({}, e.meta||{}); delete m.spans;
+  const lines = [];
+  if (e.body) lines.push(e.body);
+  if (e.actor) lines.push(`actor: ${e.actor}`);
+  if (e.tags && e.tags.length) lines.push(`tags: ${e.tags.join(', ')}`);
+  for (const [k, v] of Object.entries(m)) lines.push(`${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`);
+  return esc(lines.join('\n'));
+}
+function renderTable() {
+  const rows = EV.filter(e => !state.off.has(e.source) && (!state.kind || e.kind === state.kind) &&
+    (!state.q || `${e.title} ${e.body} ${(e.tags||[]).join(' ')} ${e.actor||''}`.toLowerCase().includes(state.q)))
+    .sort((a, b) => (String(a[state.sort]) < String(b[state.sort]) ? -1 : String(a[state.sort]) > String(b[state.sort]) ? 1 : 0) * state.dir);
+  $('evcount').textContent = `${rows.length} из ${EV.length}`;
+  $('tbody').innerHTML = rows.map(e => `<tr class="row" id="row-${esc(e.id)}" data-id="${esc(e.id)}">` +
+    `<td class="tm">${hm(e.ts)}${e.end ? '–'+hm(e.end) : ''}</td>` +
+    `<td><span class="dot" style="background:${col(e.source)}"></span> ${esc(LABEL[e.source]||e.source)}</td>` +
+    `<td class="kind">${esc(e.kind)}</td>` +
+    `<td>${(e.meta||{}).via_agent ? `<span class="it-ws" style="margin:0 6px 0 0" title="${esc(e.meta.via_agent)}">🤖 через агента</span>` : ''}${(e.meta||{}).unread ? '<span class="it-ws" style="margin:0 6px 0 0">● не прочитано</span>' : ''}${e.kind === 'meeting' ? `<span class="it-ws" style="margin:0 6px 0 0">${esc(ATT[(e.meta||{}).attendance || 'unknown'])}</span>` : ''}${esc(e.title)}${e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ''}</td></tr>` +
+    (state.open.has(e.id) ? `<tr class="detail"><td colspan="4">${detail(e)}</td></tr>` : '')).join('');
+}
+$('tbody').addEventListener('click', ev => {
+  const tr = ev.target.closest('tr.row'); if (!tr) return;
+  const id = tr.dataset.id; state.open.has(id) ? state.open.delete(id) : state.open.add(id); renderTable();
+});
+function jumpTo(id) {
+  const e = byId[id]; if (!e) return;
+  if (state.off.has(e.source)) { state.off.delete(e.source); document.querySelector(`.chip[data-src="${e.source}"]`)?.setAttribute('aria-pressed', 'true'); }
+  state.q = ''; $('q').value = ''; state.kind = ''; $('kind').value = '';
+  state.open.add(id); renderTable();
+  const tr = document.getElementById('row-' + id);
+  tr.scrollIntoView({behavior: 'smooth', block: 'center'});
+  tr.classList.add('flash'); setTimeout(() => tr.classList.remove('flash'), 1600);
+}
+document.addEventListener('click', ev => { const j = ev.target.closest('.jump'); if (j) jumpTo(j.dataset.id); });
+renderTable();
+
+// ---------- broadcasts slot
+(() => {
+  const ign = EV.filter(e => e.kind === 'teams_broadcast'), rep = EV.filter(e => (e.meta||{}).broadcast === 'replied');
+  if (!ign.length && !rep.length) return;
+  $('bc-card').hidden = false;
+  const li = e => `<li><span class="tm">${hm(e.ts)}</span><span class="jump" data-id="${esc(e.id)}">${esc(e.actor ? e.actor + ': ' : '')}${esc(e.title)}</span>` +
+    (e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener">↗</a>` : '') + `</li>`;
+  $('broadcasts').innerHTML =
+    (rep.length ? `<div class="it-title">Я ответил (${rep.length}) — это моё время</div><ul class="evlist">${rep.map(li).join('')}</ul>` : '') +
+    `<details class="ev"${rep.length ? '' : ' open'}><summary>Без моего ответа: ${ign.length}</summary><ul class="evlist">${ign.map(li).join('')}</ul></details>`;
+})();
+
+// ---------- sources
+$('sources').innerHTML = D.sources.map(s => `<div><span class="dot" style="background:${col(s.source)}"></span> <b>${esc(LABEL[s.source]||s.source)}</b> — <span class="status-${s.status}">${s.status}</span> · ${s.n_events} событий · ${s.duration_s} c` +
+  s.warnings.map(w => w.startsWith('→') ? `<div class="warn fix">${esc(w)}</div>` : `<div class="warn">${esc(w.split('\n')[0])}</div>`).join('') + `</div>`).join('');
+const dropped = (S._meta && S._meta.dropped_evidence || []).length;
+$('foot').textContent = `Сгенерировано ${D.generated_at}. Сбор данных детерминированный; LLM использован только для саммари` +
+  (S._meta ? ` (${S._meta.model}, вход ${S._meta.input_chars} симв.${dropped ? `, отброшено ${dropped} несуществующих ссылок` : ''})` : '') + '.';
+})();
+</script>
+</body>
+</html>
