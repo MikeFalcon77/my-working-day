@@ -519,3 +519,22 @@ def test_server_errors_are_retryable():
     # a permanent error (bad query) is not a server outage and is not retried
     assert not server_error("Graph API Error: BadRequest: invalid filter")
     assert not _retryable("Graph API Error: BadRequest: invalid filter")
+
+
+def test_outage_stops_retries_early(monkeypatch):
+    from mwd import mcp_gateway as g
+
+    calls = []
+
+    class Fake:
+        def call_many(self, batch):
+            calls.append(len(batch))
+            return [g.CallOutcome(c, False, [], "[{'code': 'INTERNAL_ERROR', 'graphStatusCode': 503}]") for c in batch]
+
+    gw = g.Gateway({"transport": "claude", "batch_size": 10}, {"retries": 3, "throttle_backoff_s": 0, "batch_size": 10})
+    monkeypatch.setattr(gw, "_claude", lambda: Fake())
+    monkeypatch.setattr(g.time, "sleep", lambda s: None)
+    out = gw.call_many([g.ToolCall("t", {"i": i}) for i in range(4)])
+    assert all(not o.ok for o in out)
+    assert len(calls) == 2  # first round + one retry, not 1 + 3
+    assert any("outage" in n for n in gw.notes)

@@ -28,6 +28,7 @@ MAPPING: dict[str, tuple[str, ...]] = {
     "report.llm": ("llm", "backend"),
     "report.dir": ("output", "reports_dir"),
     "report.data_dir": ("output", "data_dir"),
+    "report.db": ("output", "db"),
     "git.roots": ("sources", "git", "roots"),
     "github.search_extra": ("sources", "github", "search_extra"),
     "github.orgs_in_browser": ("identity", "github_orgs"),

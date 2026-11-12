@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+{% include "_base.css.j2" %}
+/* period report */
+.kpi .d { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sm { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 14px; }
+.sm > * { min-width: 0; }
+.sm-cell h3 { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
+.sm-cell .sub { color: var(--muted); font-size: 12px; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+svg.chart { display: block; width: 100%; height: auto; overflow: visible; }
+svg.chart text { fill: var(--muted); font-size: 10px; }
+svg.chart .base { stroke: var(--border); }
+svg.chart .grid { stroke: var(--grid); }
+svg.chart .bar { fill: var(--bar); }
+svg.chart .bar:hover, svg.chart .hit:hover + .bar { fill: color-mix(in srgb, var(--bar) 75%, var(--text)); }
+svg.chart .nodata { fill: url(#hatch); }
+svg.chart .band { fill: color-mix(in srgb, var(--accent) 10%, transparent); }
+svg.chart .hit { fill: transparent; cursor: default; }
+.heat { display: flex; gap: 2px; }
+.heat i { width: 14px; height: 14px; border-radius: 3px; background: var(--surface-2); display: inline-block; flex: none; }
+.heat i.nd { background: transparent; border: 1px dashed var(--border); }
+.heat i.v { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+.heat i.c::after { content: ""; display: block; width: 4px; height: 4px; margin: 5px; border-radius: 50%; background: var(--muted); }
+.heat i.a1 { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); }
+.heat i.a2 { background: color-mix(in srgb, var(--accent) 65%, var(--surface-2)); }
+.heat i.a3 { background: var(--accent); }
+.heat-head { display: flex; gap: 2px; font-size: 10px; color: var(--muted); }
+.heat-head span { width: 14px; text-align: center; flex: none; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+.legend .heat { display: inline-flex; vertical-align: middle; margin-right: 4px; }
+.badge { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11.5px; border: 1px solid var(--border);
+  color: var(--text-2); white-space: nowrap; }
+.badge.mine { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); color: var(--text); }
+.key { color: var(--muted); font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.title-cell { min-width: 220px; max-width: 460px; }
+.title-cell .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.links { margin: 4px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--text-2); }
+.days-list li { display: grid; grid-template-columns: 92px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.days-list li:first-child { border-top: 0; }
+.days-list .dd { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.att { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); min-width: 80px; }
+.att b { display: block; height: 100%; }
+.att .y { background: var(--bar); } .att .u { background: color-mix(in srgb, var(--bar) 35%, var(--surface-2)); }
+.more { margin-top: 8px; }
+.more button { background: var(--surface); color: var(--text-2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 4px 12px; font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow"><span id="hdr-label"></span><span id="hdr-days"></span><span id="hdr-model"></span></div>
+    <h1 id="headline"></h1>
+    <div class="totals" id="totals"></div>
+  </header>
+  <div class="kpis" id="kpis"></div>
+
+  <section class="card summary"><h2>Саммари периода</h2><div id="summary"></div></section>
+
+  <section class="grid2">
+    <div class="card"><h2>✅ Главное</h2><ul class="items" id="highlights"></ul></div>
+    <div class="card"><h2>⏳ Тянется / ждёт</h2><ul class="items" id="stuck"></ul></div>
+  </section>
+  <section class="grid2">
+    <div class="card"><h2>📈 Тренды</h2><ul class="items" id="trends"></ul></div>
+    <div class="card"><h2>💡 Выводы</h2><div id="insights"></div></div>
+  </section>
+  <section class="card"><h2>➡️ Фокус дальше</h2><ul class="items" id="next_focus"></ul></section>
+
+  <section class="card">
+    <h2>По дням <span class="it-ws" id="trend-note"></span></h2>
+    <div class="sm" id="charts"></div>
+    <div class="legend"><span><svg width="14" height="10"><rect width="14" height="10" fill="url(#hatch)"/></svg> нет данных</span>
+      <span id="band-legend" hidden><svg width="14" height="10"><rect width="14" height="10" class="band" style="fill:color-mix(in srgb, var(--accent) 10%, transparent)"/></svg> обычный режим</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Рабочие сущности <span class="it-ws">PR, issues, Jira — по дням касания</span></h2>
+    <div class="filters">
+      <input id="q" type="search" placeholder="Поиск по названию или ключу…">
+      <select id="ftype"><option value="">Все типы</option><option value="gh_pr">GitHub PR</option>
+        <option value="gh_issue">GitHub issue</option><option value="bb_pr">Bitbucket PR</option><option value="jira">Jira</option></select>
+      <select id="fmode"><option value="">Действия и просмотры</option><option value="act">Только с моими действиями</option>
+        <option value="mine">Только мои PR</option></select>
+    </div>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>Сущность</th><th>Статус</th><th id="heat-th"></th><th class="num" title="мои действия / просмотры / через агента">Действ.</th>
+        <th class="num" title="дней от первого до последнего появления во всей истории">Живёт</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table></div>
+    <div class="more" id="more"></div>
+    <div class="legend">
+      <span><span class="heat"><i class="a1"></i><i class="a2"></i><i class="a3"></i></span>мои действия: 1 · 2–3 · 4+</span>
+      <span><span class="heat"><i class="v"></i></span>только просмотр</span>
+      <span><span class="heat"><i class="c"></i></span>только чужая активность</span>
+      <span><span class="heat"><i class="nd"></i></span>нет данных</span>
+    </div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>Мои открытые PR</h2><ul class="items" id="my-open"></ul></div>
+    <div class="card"><h2>Jira: менял, но не закрыто</h2><ul class="items" id="jira-open"></ul></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>Серии встреч</h2><div class="tbl-wrap"><table>
+      <thead><tr><th>Встреча</th><th class="num">Раз</th><th>Был / не проверить</th><th class="num">Мин</th></tr></thead>
+      <tbody id="meetings"></tbody></table></div></div>
+    <div class="card"><h2>Репозитории и чаты</h2><ul class="items" id="repos"></ul></div>
+  </section>
+
+  <section class="card"><h2>Дни</h2><ul class="items days-list" id="days"></ul></section>
+  <div class="foot" id="foot"></div>
+</div>
+<div id="tip" hidden></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="5" height="5" fill="transparent"/><line x1="0" y1="0" x2="0" y2="5" stroke="var(--border)" stroke-width="2"/></pattern>
+</defs></svg>
+
+<script id="data" type="application/json">{{ data_json | safe }}</script>
+<script>
+(() => {
+const P = JSON.parse(document.getElementById('data').textContent);
+const S = P.summary || {};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtMin = m => { m = Math.round(m || 0); return m >= 60 ? `${Math.floor(m/60)} ч ${String(m%60).padStart(2,'0')} м` : `${m} м`; };
+const fmtVal = (v, unit) => v == null ? '—' : unit === 'min' ? fmtMin(v) : (Math.round(v * 10) / 10).toLocaleString('ru-RU');
+const dm = iso => `${iso.slice(8,10)}.${iso.slice(5,7)}`;
+const hh = h => { if (h == null) return '—'; const m = Math.round(h * 60); const H = Math.floor(m / 60);
+  return `${String(H % 24).padStart(2,'0')}:${String(m % 60).padStart(2,'0')}${H >= 24 ? '⁺¹' : ''}`; };
+const TYPE = {gh_pr: 'PR', gh_issue: 'issue', bb_pr: 'BB PR', jira: 'Jira'};
+const DAYS = P.days;
+
+// ---------- header
+$('hdr-label').textContent = P.label;
+$('hdr-days').textContent = `данные за ${P.days_with_data} из ${DAYS.length} дн. · работал ${P.worked_days} дн.`;
+if (S._meta) $('hdr-model').textContent = `саммари: ${S._meta.model}`;
+$('headline').textContent = S.headline || 'Саммари периода не сгенерировано (--llm none или ошибка LLM)';
+const T = P.totals, delta = t => t && t.delta_pct != null ? ` (${t.delta_pct > 0 ? '▲ +' : t.delta_pct < 0 ? '▼ ' : '±'}${t.delta_pct}% к пред.)` : '';
+$('totals').innerHTML = T.active_minutes
+  ? `<span>Активное время: <b>${fmtMin(T.active_minutes.sum)}</b></span><span>в среднем <b>${fmtMin(T.active_minutes.avg)}</b> за рабочий день${esc(delta(T.active_minutes))}</span>`
+  : '<span class="empty">Нет данных за период</span>';
+
+// ---------- KPIs: average per worked day, with period sum and delta to the previous period
+$('kpis').innerHTML = P.metrics.filter(m => T[m.key]).map(m => {
+  const t = T[m.key];
+  const d = t.delta_pct == null ? (P.prev.days_with_data ? '' : 'нет данных за прошлый период')
+    : `${t.delta_pct > 0 ? '▲ +' : t.delta_pct < 0 ? '▼ ' : '± '}${t.delta_pct}% к «${P.prev.label}»`;
+  return `<div class="kpi"><div class="l">${esc(m.label)} · в день</div><div class="v">${fmtVal(t.avg, m.unit)}</div>`
+    + `<div class="s">всего ${fmtVal(t.sum, m.unit)} за ${t.n} дн.</div><div class="d">${esc(d)}</div></div>`;
+}).join('');
+
+// ---------- summary blocks
+const paras = t => (t||'').split(/\n{2,}|\n/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('') || '<p class="empty">—</p>';
+$('summary').innerHTML = paras(S.summary);
+const ENT = Object.fromEntries(P.work_items.map(x => [x.key, x]));
+const MEET = Object.fromEntries(P.meetings.map(x => [x.key, x]));
+function evid(keys) {
+  if (!keys || !keys.length) return '';
+  return `<div class="links">${keys.map(k => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k)) return `<a href="${k}.html">${dm(k)}</a>`;
+    const x = ENT[k] || MEET[k];
+    const label = x ? `${shortKey(k)} ${x.title || ''}` : shortKey(k);
+    return x && x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(label)}</a>` : esc(label);
+  }).join(' · ')}</div>`;
+}
+function items(id, arr) {
+  $(id).innerHTML = (arr || []).length ? arr.map(it => `<li><div class="it-title">${esc(it.title)}</div>`
+    + `<div class="it-details">${esc(it.details)}</div>${evid(it.evidence)}</li>`).join('') : '<li class="empty">—</li>';
+}
+['highlights', 'stuck', 'trends', 'next_focus'].forEach(k => items(k, S[k]));
+const ICO = {positive: '+', risk: '!', pattern: '~', suggestion: '→'};
+$('insights').innerHTML = (S.insights || []).map(i => `<div class="insight"><div class="ico ${i.type}">${ICO[i.type]||'·'}</div>`
+  + `<div><div class="itype">${esc(i.type)}</div><div class="it-title">${esc(i.title)}</div><div class="it-details">${esc(i.details)}</div></div></div>`).join('') || '<div class="empty">—</div>';
+
+// ---------- tooltip
+const tip = $('tip');
+function showTip(ev, html) { tip.innerHTML = html; tip.hidden = false; moveTip(ev); }
+function moveTip(ev) { const r = tip.getBoundingClientRect();
+  tip.style.left = Math.min(ev.clientX + 14, innerWidth - r.width - 8) + 'px';
+  tip.style.top = Math.min(ev.clientY + 14, innerHeight - r.height - 8) + 'px'; }
+document.addEventListener('mouseover', ev => { const t = ev.target.closest('[data-tip]'); if (t) showTip(ev, t.dataset.tip); });
+document.addEventListener('mousemove', ev => { if (!tip.hidden) moveTip(ev); });
+document.addEventListener('mouseout', ev => { if (ev.target.closest('[data-tip]')) tip.hidden = true; });
+
+// ---------- small multiples: one metric per chart, own scale, days on x; missing days hatched
+const W = 260, H = 96, PADL = 4, PADB = 16, PADT = 6;
+const n = DAYS.length, step = (W - PADL) / n, bw = Math.max(3, Math.min(22, step - 2));
+const tickRow = st => DAYS.map((d, i) => (n <= 10 || i % Math.ceil(n / 10) === 0)
+  ? `<text x="${PADL + i*st + st/2}" y="${H - 3}" text-anchor="middle">${n <= 10 ? d.weekday : d.date.slice(8)}</text>` : '').join('');
+const ticks = tickRow(step);
+const topBar = (x, y, w, h) => { const r = Math.min(4, w / 2, h);
+  return `M${x},${y+h}V${y+r}Q${x},${y} ${x+r},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+h}Z`; };
+function chart(m) {
+  const vals = DAYS.map(d => d.has_data ? d.values[m.key] : null);
+  const max = Math.max(1, ...vals.filter(v => v != null));
+  const ih = H - PADB - PADT;
+  let g = `<line class="base" x1="0" x2="${W}" y1="${H-PADB}" y2="${H-PADB}"/>`;
+  DAYS.forEach((d, i) => {
+    const x = PADL + i*step + (step - bw)/2, v = vals[i];
+    const tipH = `<div class="tt">${esc(d.weekday)} ${dm(d.date)}</div>${d.future ? 'ещё впереди' : !d.has_data ? 'нет данных' : esc(m.label) + ': <b>' + fmtVal(v, m.unit) + '</b>'}`;
+    if (!d.has_data && !d.future) g += `<rect class="nodata" x="${x}" y="${PADT}" width="${bw}" height="${ih}"/>`;
+    else if (v) { const h = Math.max(2, v / max * ih); g += `<path class="bar" d="${topBar(x, H-PADB-h, bw, h)}"/>`; }
+    g += `<rect class="hit" data-tip="${esc(tipH)}" x="${PADL + i*step}" y="0" width="${step}" height="${H-PADB}"/>`;
+  });
+  const t = T[m.key];
+  return `<div class="sm-cell"><h3>${esc(m.label)}</h3><div class="sub">макс ${fmtVal(max, m.unit)}${t ? ' · в среднем ' + fmtVal(t.avg, m.unit) : ''}</div>`
+    + `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.label)} по дням">${g}${ticks}</svg></div>`;
+}
+// Working-day window: floating bar from first to last activity; band = usual hours (if set).
+function windowChart() {
+  const ws = DAYS.filter(d => d.window && d.window[0] != null);
+  if (!ws.length) return '';
+  let lo = Math.floor(Math.min(...ws.map(d => d.window[0]))), hi = Math.ceil(Math.max(...ws.map(d => d.window[1])));
+  const band = P.usual_hours;
+  if (band) { lo = Math.min(lo, Math.floor(band[0])); hi = Math.max(hi, Math.ceil(band[1])); }
+  if (hi <= lo) hi = lo + 1;  // a single instant would divide by zero
+  const RW = 26, st = (W - PADL - RW) / n, bw2 = Math.max(3, Math.min(22, st - 2));
+  const ih = H - PADB - PADT, y = h => PADT + (h - lo) / (hi - lo) * ih;
+  let g = '';
+  if (band) { g += `<rect class="band" x="0" width="${W - RW}" y="${y(band[0])}" height="${y(band[1]) - y(band[0])}"/>`; $('band-legend').hidden = false; }
+  for (let h = Math.ceil(lo / 6) * 6; h <= hi; h += 6)
+    g += `<line class="grid" x1="0" x2="${W - RW}" y1="${y(h)}" y2="${y(h)}"/><text x="${W}" y="${y(h) + 3}" text-anchor="end">${hh(h).replace(':00','')}</text>`;
+  DAYS.forEach((d, i) => {
+    const x = PADL + i*st + (st - bw2)/2;
+    const tipH = `<div class="tt">${esc(d.weekday)} ${dm(d.date)}</div>` + (d.window && d.window[0] != null ? `${hh(d.window[0])}–${hh(d.window[1])}` : d.has_data ? 'нет активности' : 'нет данных');
+    if (!d.has_data && !d.future) g += `<rect class="nodata" x="${x}" y="${PADT}" width="${bw2}" height="${ih}"/>`;
+    else if (d.window && d.window[0] != null) g += `<rect class="bar" rx="3" x="${x}" y="${y(d.window[0])}" width="${bw2}" height="${Math.max(2, y(d.window[1]) - y(d.window[0]))}"/>`;
+    g += `<rect class="hit" data-tip="${esc(tipH)}" x="${PADL + i*st}" y="0" width="${st}" height="${H-PADB}"/>`;
+  });
+  return `<div class="sm-cell"><h3>Окно рабочего дня</h3><div class="sub">первая–последняя активность</div>`
+    + `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Окно рабочего дня по дням">${g}${tickRow(st)}</svg></div>`;
+}
+$('charts').innerHTML = windowChart() + P.metrics.map(chart).join('');
+$('trend-note').textContent = 'каждый график в своём масштабе · наведите на столбец';
+
+// ---------- entities table with day heat cells
+const DATA_DAYS = new Set(DAYS.filter(d => d.has_data).map(d => d.date));
+$('heat-th').innerHTML = `<div class="heat-head">${DAYS.map(d => `<span title="${dm(d.date)}">${n <= 10 ? d.weekday.slice(0,1) : d.date.slice(8)}</span>`).join('')}</div>`;
+function shortKey(k) { return k.replace(/^gh:[^/]+\//, '').replace(/^bb:/, '').replace(/^jira:/, '').replace(/^meeting:/, ''); }
+function heat(x) {
+  return `<div class="heat">${DAYS.map(d => {
+    const c = x.days[d.date];
+    if (!DATA_DAYS.has(d.date)) return `<i class="nd" data-tip="${dm(d.date)}: нет данных"></i>`;
+    if (!c) return '<i></i>';
+    const cls = c.act >= 4 ? 'a3' : c.act >= 2 ? 'a2' : c.act ? 'a1' : c.view ? 'v' : c.ctx ? 'c' : '';
+    return `<i class="${cls}" data-tip="${esc(`<div class='tt'>${dm(d.date)}</div>действий ${c.act} · просмотров ${c.view} · чужих ${c.ctx}`)}"></i>`;
+  }).join('')}</div>`;
+}
+const STATUS = {merged: 'смержен', closed: 'закрыт', declined: 'отклонён', open: 'открыт'};
+function status(x) {
+  const s = x.status ? (STATUS[x.status] || x.status) : '';
+  const own = x.type === 'jira' ? '' : x.my_item === true ? '<span class="badge mine">мой</span> ' : x.my_item === false ? `<span class="badge" title="автор">${esc(x.author)}</span> ` : '';
+  return own + (s ? `<span class="badge">${esc(s)}</span>` : '');
+}
+let limit = 40;
+const state = {q: '', type: '', mode: ''};
+function rows() {
+  return P.work_items.filter(x => (!state.type || x.type === state.type)
+    && (!state.mode || (state.mode === 'act' ? x.act > 0 : x.my_item === true))
+    && (!state.q || `${x.key} ${x.title}`.toLowerCase().includes(state.q)));
+}
+function renderTable() {
+  const all = rows(), list = all.slice(0, limit);
+  $('tbody').innerHTML = list.map((x, i) => `<tr class="row" data-i="${P.work_items.indexOf(x)}">`
+    + `<td class="title-cell"><span class="t">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || shortKey(x.key))}</a>` : esc(x.title || shortKey(x.key))}</span>`
+    + `<span class="key">${esc(TYPE[x.type] || x.type)} ${esc(shortKey(x.key))}</span></td>`
+    + `<td>${status(x)}</td><td>${heat(x)}</td>`
+    + `<td class="num">${x.act} / ${x.view}${x.agent ? ` / 🤖${x.agent}` : ''}</td>`
+    + `<td class="num" title="${x.first_date ? dm(x.first_date) + '–' + dm(x.last_date) : ''}">${x.lifetime_days ?? '—'} дн.</td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">Нет сущностей</td></tr>';
+  $('more').innerHTML = all.length > limit ? `<button id="more-btn">Показать все (${all.length})</button>` : '';
+  if (all.length > limit) $('more-btn').onclick = () => { limit = 1e9; renderTable(); };
+}
+$('tbody').addEventListener('click', ev => {
+  const tr = ev.target.closest('tr.row');
+  if (!tr || ev.target.closest('a')) return;
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains('detail')) { next.remove(); return; }
+  const x = P.work_items[+tr.dataset.i];
+  const links = x.links.length ? x.links.map(l => `${esc(shortKey(l.key))} ${esc(l.title || '')} <span class="key">×${l.n}</span>`).join('<br>') : 'связей в этом периоде нет';
+  tr.insertAdjacentHTML('afterend', `<tr class="detail"><td colspan="5">`
+    + `<b>Связано (появлялись в одних событиях):</b><br>${links}<br><br>`
+    + `Впервые: ${x.first_date ? dm(x.first_date) : '—'} · последний раз: ${x.last_date ? dm(x.last_date) : '—'} · чужая активность: ${x.ctx}`
+    + (x.idle_days != null ? ` · моё последнее действие ${x.idle_days} дн. назад` : '') + `</td></tr>`);
+});
+$('q').oninput = e => { state.q = e.target.value.toLowerCase(); renderTable(); };
+$('ftype').onchange = e => { state.type = e.target.value; renderTable(); };
+$('fmode').onchange = e => { state.mode = e.target.value; renderTable(); };
+renderTable();
+
+// ---------- tails
+function tail(id, arr, empty) {
+  $(id).innerHTML = arr.length ? arr.map(x => `<li><div class="it-title">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || shortKey(x.key))}</a>` : esc(x.title || shortKey(x.key))}</div>`
+    + `<div class="it-details"><span class="key">${esc(shortKey(x.key))}</span> · ${status(x)} · `
+    + (x.idle_days != null ? `моё последнее действие ${x.idle_days} дн. назад (${dm(x.last_mine)})` : 'моих действий в периоде нет') + `</div></li>`).join('')
+    : `<li class="empty">${empty}</li>`;
+}
+tail('my-open', P.tails.my_open_prs, 'Открытых моих PR нет');
+tail('jira-open', P.tails.jira_open, 'Нет');
+
+// ---------- meetings
+$('meetings').innerHTML = P.meetings.map(m => `<tr><td>${esc(m.title)}</td><td class="num">${m.n}</td>`
+  + `<td><div class="att" data-tip="${esc(`был ${m.attended} · не проверить ${m.unknown} · не был ${m.missed}`)}">`
+  + `<b class="y" style="width:${m.attended / m.n * 100}%"></b><b class="u" style="width:${m.unknown / m.n * 100}%"></b></div>`
+  + `<span class="key">${m.attended} / ${m.unknown}${m.missed ? ` · не был ${m.missed}` : ''}</span></td>`
+  + `<td class="num">${m.minutes || '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Встреч нет</td></tr>';
+
+// ---------- repos & chats
+$('repos').innerHTML = [...P.repos.slice(0, 8).map(r => [`📁 ${shortKey(r.key).replace(/^repo:/, '')}`, r]),
+  ...P.chats.slice(0, 8).map(c => [`💬 ${c.title || (c.key.startsWith('teams:') ? 'чат Teams' : 'чат Telegram')}`, c])]
+  .map(([t, r]) => `<li><div class="it-title">${esc(t)} <span class="key">${r.act} действ. · ${r.days_active} дн.</span></div>${heat(r)}</li>`).join('')
+  || '<li class="empty">—</li>';
+
+// ---------- days
+$('days').innerHTML = DAYS.filter(d => d.has_data).map(d => `<li><span class="dd"><a href="${d.date}.html">${d.weekday} ${dm(d.date)}</a></span>`
+  + `<span>${esc(d.headline || '—')}</span></li>`).join('') || '<li class="empty">Нет собранных дней</li>';
+
+$('foot').textContent = `Сформировано ${P.generated_at} · период ${P.start} — ${P.end} · сравнение с «${P.prev.label}» (${P.prev.days_with_data} дн. с данными) · все цифры детерминированные, текст — модель.`;
+})();
+</script>
+</body>
+</html>

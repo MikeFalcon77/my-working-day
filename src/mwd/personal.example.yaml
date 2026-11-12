@@ -16,6 +16,7 @@ report:
   llm: claude                             # claude | codex | none
   # dir: ~/.local/share/mwd/reports       # куда класть HTML-отчёты
   # data_dir: ~/.local/share/mwd/data     # кэш сырых данных
+  # db: ~/.local/share/mwd/data/mwd.db     # история (SQLite); по умолчанию <data_dir>/mwd.db
 
 sources:                                  # true — включён, false — выключен
   claude_code: true

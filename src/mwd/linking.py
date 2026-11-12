@@ -78,5 +78,6 @@ def link_agent_writes(events: list[Event]) -> int:
             _, what, session = min(cands, key=lambda c: c[0])
             ev.meta["via_agent"] = f"{session.source}: {session.title[:60]}"
             ev.meta["agent_command"] = what
+            ev.meta["agent_session"] = session.id  # history graph: action -> session
             linked += 1
     return linked

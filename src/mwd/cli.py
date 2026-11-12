@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -106,6 +108,18 @@ def cmd_run(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
         log(f"unknown sources: {unknown}; available: {list(COLLECTORS)}")
         return 2
     cache = Cache(cfg["output"]["data_dir"], day.iso)
+    # Two runs of the same day double the load on Graph/MCP and overwrite each other's caches.
+    lock = open(cache.root / ".lock", "a+")  # noqa: SIM115 - held until the process exits
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.seek(0)
+        log(f"Сбор за {day.iso} уже идёт в другом процессе (pid {lock.read().strip() or '?'}). Дождитесь его окончания.")
+        return 4
+    lock.seek(0)
+    lock.truncate()
+    lock.write(str(os.getpid()))
+    lock.flush()
     backend = args.llm or cfg["llm"]["backend"]
     log(f"mwd: {day.iso} [{day.start.isoformat()} .. {day.end.isoformat()})")
     skip: dict[str, list[str]] = {}
@@ -172,6 +186,16 @@ def cmd_run(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
             log(f"summary: ok ({summary['_meta']['model']})" + (f", dropped {len(dropped)} unknown evidence ids" if dropped else ""))
         except Exception as e:  # noqa: BLE001
             log(f"summary: FAILED — {e}")
+
+    try:
+        from .store import Store, db_path
+
+        store = Store(db_path(cfg))
+        projects = store.jira_projects(cfg["sources"].get("jira", {}).get("projects", []))
+        store.save_day(day, events, stats, summary, {r.source: r.status for r in results}, projects)
+        store.close()
+    except Exception as e:  # noqa: BLE001 - history is an index; the day report must not depend on it
+        log(f"history: NOT saved — {type(e).__name__}: {e}")
 
     out = Path(args.out).expanduser() if args.out else Path(cfg["output"]["reports_dir"]).expanduser() / f"{day.iso}.html"
     render_report(day.iso, results, events, stats, summary, out, day.start.isoformat(), day.end.isoformat())
@@ -241,6 +265,106 @@ def cmd_telegram_login(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
     return 0
 
 
+def _open_store(cfg: dict[str, Any], rebuild: bool = False):
+    """History DB, brought up to date with the day caches (missing or re-collected days are imported)."""
+    from .store import Store, db_path, import_all
+
+    path = db_path(cfg)
+    if rebuild and path.exists():
+        path.unlink()
+    store = Store(path)
+    data_dir = Path(cfg["output"]["data_dir"])
+    stale = store.stale_days(data_dir)
+    if stale:
+        rows = import_all(store, data_dir, cfg["identity"].get("day_starts_at", "00:00"),
+                          cfg["sources"].get("jira", {}).get("projects", []), only=stale)
+        bad = [r for r in rows if isinstance(r[2], str)]
+        log(f"history: imported {len(rows) - len(bad)} day(s) into {path}")
+        for d, _n, err in bad:
+            log(f"history: day {d} NOT imported — {err}")
+    return store
+
+
+def cmd_db(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
+    from .store import import_all
+
+    if args.action == "rebuild":
+        store = _open_store(cfg, rebuild=True)
+    else:
+        from .store import Store, db_path
+
+        store = Store(db_path(cfg))
+        if args.action == "import":
+            rows = import_all(store, Path(cfg["output"]["data_dir"]), cfg["identity"].get("day_starts_at", "00:00"),
+                              cfg["sources"].get("jira", {}).get("projects", []))
+            for d, n_ev, n_links in rows:
+                print(f"  {d}  {n_ev:>5} событий  " + (f"{n_links:>5} связей" if isinstance(n_links, int)
+                                                       else f"ОШИБКА: {n_links}"))
+    info = store.info()
+    print(f"База: {info['path']}\nДни: {info['days']} ({info['first']} — {info['last']})\n"
+          f"События: {info['events']} (моих действий: {info['my_events']})\n"
+          "Сущности: " + ", ".join(f"{k} {v}" for k, v in info["entities"].items()))
+    store.close()
+    return 0
+
+
+def cmd_period(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
+    from datetime import date as Date
+
+    from .period import build_period, month_of, range_of, week_of
+    from .report.render import render_period
+
+    day_start = cfg["identity"].get("day_starts_at", "00:00")
+    if args.cmd == "period":
+        a, b = Day.parse(args.date_from, day_start).date, Day.parse(args.date_to, day_start).date
+        if a > b:
+            log(f"--from {a} позже --to {b}")
+            return 2
+        period = range_of(a, b)
+    else:
+        ref = Day.parse(args.date, day_start).date
+        period = week_of(ref) if args.cmd == "week" else month_of(ref)
+    store = _open_store(cfg)
+    today = Day.parse("today", day_start).date
+    p = build_period(store, period, cfg, today=today)
+    store.close()
+    log(f"mwd {args.cmd}: {p['label']} — данные за {p['days_with_data']} дн., работал {p['worked_days']} дн.")
+    if not p["days_with_data"]:
+        log("Нет собранных дней в этом периоде: сначала `mwd run --date YYYY-MM-DD` за нужные дни.")
+
+    summary = None
+    cache = Path(cfg["output"]["data_dir"]).expanduser() / "periods" / f"{period.id}.json"
+    backend = args.llm or cfg["llm"]["backend"]
+    from .summarize import period_fingerprint, summarize_period
+
+    fp = period_fingerprint(p, cfg)
+    try:
+        cached = json.loads(cache.read_text()) if cache.exists() else None
+    except (json.JSONDecodeError, OSError):
+        cached = None  # a broken cache is just a cache miss
+    if cached and (cached.get("_meta") or {}).get("input_sha") == fp:
+        summary = cached
+        log("summary: reused (same input)")
+    elif backend == "none" or not p["days_with_data"]:
+        log("summary: skipped" + (" — cached summary was built from different data" if cached else ""))
+    else:
+        log(f"summarizing period with {backend} …")
+        try:
+            summary = summarize_period(p, cfg, backend)
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            Cache._write(cache, summary)  # atomic: tmp + replace
+            log(f"summary: ok ({summary['_meta']['model']})")
+        except Exception as e:  # noqa: BLE001
+            log(f"summary: FAILED — {e}")
+
+    out = Path(args.out).expanduser() if args.out else Path(cfg["output"]["reports_dir"]).expanduser() / f"{period.id}.html"
+    render_period(p, summary, out)
+    log(f"report: {out.resolve()}")
+    if args.open:
+        webbrowser.open(out.resolve().as_uri())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="mwd", description="My working day — daily activity report")
     p.add_argument("--version", action="version", version=f"mwd {__version__}")
@@ -279,6 +403,26 @@ def main(argv: list[str] | None = None) -> int:
 
     tl = sub.add_parser("telegram-login", help="interactive one-time Telegram login")
     tl.set_defaults(fn=cmd_telegram_login)
+
+    for name, hlp in (("week", "report for a week (Mon–Sun) from the history DB"),
+                      ("month", "report for a calendar month from the history DB")):
+        w = sub.add_parser(name, help=hlp)
+        w.add_argument("--date", default="today", help="any date inside the period (default: today)")
+        w.add_argument("--llm", choices=["claude", "codex", "none"], help="summary backend")
+        w.add_argument("--out", help="output HTML path")
+        w.add_argument("--open", action="store_true", help="open the report in a browser")
+        w.set_defaults(fn=cmd_period)
+    pe = sub.add_parser("period", help="report for an arbitrary date range from the history DB")
+    pe.add_argument("--from", dest="date_from", required=True, help="YYYY-MM-DD")
+    pe.add_argument("--to", dest="date_to", default="today", help="YYYY-MM-DD (default: today)")
+    pe.add_argument("--llm", choices=["claude", "codex", "none"], help="summary backend")
+    pe.add_argument("--out", help="output HTML path")
+    pe.add_argument("--open", action="store_true", help="open the report in a browser")
+    pe.set_defaults(fn=cmd_period)
+
+    db = sub.add_parser("db", help="history DB: import cached days, rebuild, info")
+    db.add_argument("action", choices=["info", "import", "rebuild"], nargs="?", default="info")
+    db.set_defaults(fn=cmd_db)
 
     args = p.parse_args(argv)
     if args.cmd == "init":  # must work before any personal settings exist

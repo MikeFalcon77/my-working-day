@@ -396,9 +396,15 @@ class Gateway:
             out = [o for chunk in results for o in chunk]
             # Same fixed args are safe to retry: skipped calls, a server that failed to connect, args the
             # fetcher changed (re-verified), Graph throttling and 5xx/timeouts (with backoff).
-            for attempt in range(int(self.fetcher.get("retries", 3))):
+            retries = int(self.fetcher.get("retries", 3))
+            for attempt in range(retries):
                 retry_idx = [i for i, o in enumerate(out) if not o.ok and _retryable(o.error or "")]
                 if not retry_idx:
+                    break
+                # Circuit breaker: every call failing with a server error is an outage, not a blip —
+                # one more try, then give up instead of spending ~30 min on backoffs.
+                if attempt >= 1 and all(not o.ok and server_error(o.error or "") for o in out):
+                    self.notes.append("server outage: all calls failed, retries stopped")
                     break
                 if any(_throttled(out[i].error or "") or server_error(out[i].error or "") for i in retry_idx):
                     time.sleep(float(self.fetcher.get("throttle_backoff_s", 20)) * (attempt + 1))

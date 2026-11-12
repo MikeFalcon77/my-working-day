@@ -199,13 +199,13 @@ def build_input(day: Day, events: list[Event], stats: dict[str, Any], sources: d
     return text[:max_chars]
 
 
-def run_claude(prompt: str, data: str, llm: dict[str, Any]) -> dict[str, Any]:
+def run_claude(prompt: str, data: str, llm: dict[str, Any], schema: dict[str, Any] | None = None) -> dict[str, Any]:
     cmd = [
         "claude", "-p",
         "--model", llm["claude_model"],
         "--effort", llm["claude_effort"],
         "--output-format", "json",
-        "--json-schema", json.dumps(SCHEMA),
+        "--json-schema", json.dumps(schema or SCHEMA),
         "--no-session-persistence",
         "--tools", "",
     ]
@@ -230,10 +230,10 @@ def run_claude(prompt: str, data: str, llm: dict[str, Any]) -> dict[str, Any]:
     return _json_from_text(out.get("result", ""))
 
 
-def run_codex(prompt: str, data: str, llm: dict[str, Any]) -> dict[str, Any]:
+def run_codex(prompt: str, data: str, llm: dict[str, Any], schema: dict[str, Any] | None = None) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="mwd-sum-") as cwd:
         schema_p, out_p = Path(cwd) / "schema.json", Path(cwd) / "out.json"
-        schema_p.write_text(json.dumps(SCHEMA))
+        schema_p.write_text(json.dumps(schema or SCHEMA))
         cmd = [
             "codex", "exec",
             "-m", llm["codex_model"],
@@ -297,3 +297,121 @@ def input_fingerprint(day: Day, events: list[Event], stats: dict[str, Any], sour
     """Fingerprint of exactly what the LLM would see — a cached summary is valid only for the same input."""
     data = build_input(day, events, stats, sources, int(cfg["llm"]["max_input_chars"]))
     return hashlib.sha256(data.encode()).hexdigest()[:16]
+
+
+# ---------------------------------------------------------------- period (week / month) summary
+_P_ITEM = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["title", "details", "evidence"],
+    "properties": {
+        "title": {"type": "string"},
+        "details": {"type": "string"},
+        "evidence": {"type": "array", "items": {"type": "string"},
+                     "description": "Ключи сущностей (gh:…, jira:…, bb:…, meeting:…) и/или даты YYYY-MM-DD"},
+    },
+}
+PERIOD_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["headline", "summary", "highlights", "trends", "stuck", "insights", "next_focus"],
+    "properties": {
+        "headline": {"type": "string", "description": "Одна фраза — главный итог периода"},
+        "summary": {"type": "string", "description": "2–4 коротких абзаца: как прошёл период"},
+        "highlights": {"type": "array", "items": _P_ITEM, "description": "Главные результаты периода"},
+        "trends": {"type": "array", "items": _P_ITEM, "description": "Как менялась нагрузка и характер работы"},
+        "stuck": {"type": "array", "items": _P_ITEM, "description": "Что тянется/застряло/ждёт"},
+        "insights": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["type", "title", "details"],
+                "properties": {
+                    "type": {"type": "string", "enum": ["positive", "risk", "pattern", "suggestion"]},
+                    "title": {"type": "string"},
+                    "details": {"type": "string"},
+                },
+            },
+        },
+        "next_focus": {"type": "array", "items": _P_ITEM, "description": "На чём сфокусироваться дальше"},
+    },
+}
+
+PERIOD_INSTRUCTIONS = """Ты — аналитик рабочего периода ({label}) пользователя {name} ({email}).
+Ниже — ДЕТЕРМИНИРОВАННО посчитанные агрегаты по дням, рабочие сущности (PR, issues, Jira-задачи) с
+днями касания, статусами и связями, серии встреч, «хвосты» и заголовки дневных саммари.
+
+Правила:
+- Пиши по-русски, кратко и конкретно. Ничего не выдумывай: только то, что есть в данных.
+- Все цифры бери из данных как есть, не пересчитывай. Дни без данных — это «нет данных», не ноль.
+- evidence — только ключи сущностей из данных (gh:…, bb:…, jira:…, meeting:…) или даты YYYY-MM-DD.
+- «Сделано» = merged/closed по статусу или явно из дневных саммари. Открытый PR — не результат.
+- act = мои действия, view = просмотры в браузере, ctx = чужая активность. Сущность только с view —
+  это чтение, не работа над ней.
+- trends: сравнивай дни внутри периода и средние с предыдущим периодом (delta_pct), если он есть.
+- stuck: мои открытые PR и задачи с idle_days ≥ 2, длинные lifetime_days без закрытия.
+- Обычный режим работы: {usual_hours}; отмечай только отклонения от него. Рабочий день может
+  заканчиваться после полуночи (часы > 24 в window — это ночь следующего календарного дня).
+"""
+
+
+def build_period_input(p: dict[str, Any], limit: int) -> str:
+    def item(x: dict[str, Any]) -> dict[str, Any]:
+        return {k: x.get(k) for k in ("key", "title", "status", "author", "my_item", "act", "view", "agent", "ctx",
+                                      "days_active", "first_date", "last_date", "lifetime_days", "idle_days")} | {
+            "days": sorted(d for d, c in x["days"].items() if c["act"] or c["view"]),
+            "links": [lk["key"] for lk in x["links"][:4]]}
+
+    data = {
+        "period": {k: p[k] for k in ("label", "start", "end", "days_with_data", "worked_days", "prev", "pr_split")},
+        "totals": p["totals"],
+        "days": [{"date": d["date"], "weekday": d["weekday"], "has_data": d["has_data"], "window": d["window"],
+                  "values": d["values"], "headline": d["headline"]} for d in p["days"]],
+        "work_items": [item(x) for x in p["work_items"][:60]],
+        "my_open_prs": [x["key"] for x in p["tails"]["my_open_prs"]],
+        "jira_open": [x["key"] for x in p["tails"]["jira_open"]],
+        "meetings": [{k: m[k] for k in ("key", "title", "n", "attended", "missed", "unknown", "minutes")}
+                     for m in p["meetings"][:20]],
+        "repos": [{"key": r["key"], "days_active": r["days_active"], "act": r["act"]} for r in p["repos"][:10]],
+    }
+    text = json.dumps(data, ensure_ascii=False, default=str)
+    while len(text) > limit and data["work_items"]:
+        data["work_items"] = data["work_items"][: len(data["work_items"]) * 3 // 4]
+        text = json.dumps(data, ensure_ascii=False, default=str)
+    return text
+
+
+def summarize_period(p: dict[str, Any], cfg: dict[str, Any], backend: str | None = None) -> dict[str, Any]:
+    llm = cfg["llm"]
+    backend = backend or llm["backend"]
+    data = build_period_input(p, int(llm["max_input_chars"]))
+    prompt = PERIOD_INSTRUCTIONS.format(label=p["label"], name=cfg["identity"]["name"], email=cfg["identity"]["email"],
+                                        usual_hours=cfg["identity"].get("usual_hours") or "не указан")
+    if backend == "claude":
+        out = run_claude(prompt, data, llm, PERIOD_SCHEMA)
+        model = f"{llm['claude_model']} (effort {llm['claude_effort']})"
+    elif backend == "codex":
+        out = run_codex(prompt, data, llm, PERIOD_SCHEMA)
+        model = f"{llm['codex_model']} (effort {llm['codex_effort']})"
+    else:
+        raise ValueError(f"unknown llm backend {backend}")
+    known = {x["key"] for x in p["work_items"]} | {m["key"] for m in p["meetings"]} | {d["date"] for d in p["days"]}
+    dropped: list[str] = []
+    for section in ("highlights", "trends", "stuck", "next_focus"):
+        for it in out.get(section) or []:
+            ev = it.get("evidence") or []
+            dropped += [i for i in ev if i not in known]
+            it["evidence"] = [i for i in ev if i in known]
+    out["_meta"] = {"backend": backend, "model": model, "input_chars": len(data), "dropped_evidence": dropped,
+                    "input_sha": _sha(data)}
+    return out
+
+
+def _sha(data: str) -> str:
+    return hashlib.sha256(data.encode()).hexdigest()[:16]
+
+
+def period_fingerprint(p: dict[str, Any], cfg: dict[str, Any]) -> str:
+    """Same hash as summarize_period stores: a cached summary is valid only for identical input."""
+    return _sha(build_period_input(p, int(cfg["llm"]["max_input_chars"])))

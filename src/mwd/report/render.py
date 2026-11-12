@@ -29,10 +29,18 @@ def render_report(date: str, results: list[SourceResult], events: list[Event], s
         "source_labels": SOURCE_LABELS,
         "source_order": SOURCE_ORDER,
     }
+    return _render("template.html.j2", data, out_path, date=date)
+
+
+def render_period(p: dict[str, Any], summary: dict[str, Any] | None, out_path: Path) -> Path:
+    return _render("period.html.j2", p | {"summary": summary or {}}, out_path, title=f"Мой период · {p['label']}")
+
+
+def _render(template: str, data: dict[str, Any], out_path: Path, **context: Any) -> Path:
     # Safe inside <script type="application/json">: neutralise "</" and HTML comment openers.
     data_json = json.dumps(data, ensure_ascii=False, default=str).replace("</", "<\\/").replace("<!--", "\\u003c!--")
     env = Environment(loader=PackageLoader("mwd", "report"), autoescape=select_autoescape(["html", "j2"]))
-    html = env.get_template("template.html.j2").render(date=date, data_json=data_json)
+    html = env.get_template(template).render(data_json=data_json, **context)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, encoding="utf-8")
     return out_path

@@ -14,6 +14,7 @@ day_starts_at = "00:00"   # working-day boundary (personal.yaml: me.day_starts_a
 [output]
 data_dir = "~/.local/share/mwd/data"        # raw caches: <data_dir>/<date>/...  (personal.yaml: report.data_dir)
 reports_dir = "~/.local/share/mwd/reports"  # <reports_dir>/<date>.html          (personal.yaml: report.dir)
+db = ""                                      # history SQLite; empty = <data_dir>/mwd.db (personal.yaml: report.db)
 
 [llm]
 backend = "claude"                 # claude | codex | none
