@@ -47,12 +47,21 @@ def collect_all(day: Day, cfg: dict[str, Any], names: list[str], cache: Cache, f
 
     def job(n: str) -> SourceResult:
         r = run_collector(n, COLLECTORS[n], day, cfg)
+        good = cache.load_source(n) if from_cache else None
+        if r.status == "error" and good and good.status in ("ok", "partial"):
+            # A failed re-collect (VPN down, server outage) must not wipe a day that was collected fine.
+            log(f"  {n:<12} error   → kept cached result ({len(good.events)} events): "
+                + (r.warnings[-1].splitlines()[0][:100] if r.warnings else ""))
+            good.warnings.append(f"повторный сбор не удался, оставлены данные из кэша: {(r.warnings or ['?'])[-1][:200]}")
+            good.from_cache = True
+            return good
         log(f"  {n:<12} {r.status:<8}{len(r.events):>4} events  {r.duration_s:5.1f}s"
             + (f"  ⚠ {r.warnings[-1].splitlines()[0][:120]}" if r.status not in ("ok", "disabled") and r.warnings else ""))
         return r
 
-    # Phase-2 sources derive their inputs from phase-1 events: re-collect them when those changed.
-    if any(n not in PHASE2 for n in todo):
+    # Phase-2 sources derive their inputs from phase-1 events: re-collect them when those changed
+    # (a disabled source has nothing to change).
+    if any(n not in PHASE2 and cfg["sources"].get(n, {}).get("enabled") for n in todo):
         for n in names:
             if n in PHASE2 and n not in todo and n not in skip:
                 todo.append(n)
@@ -65,7 +74,7 @@ def collect_all(day: Day, cfg: dict[str, Any], names: list[str], cache: Cache, f
         with ThreadPoolExecutor(max_workers=6) as pool:
             for r in pool.map(job, phase):
                 results[r.source] = r
-                if r.status != "disabled":
+                if r.status != "disabled" and not getattr(r, "from_cache", False):
                     cache.save_source(r)
     return [results[n] for n in names]
 
@@ -166,9 +175,12 @@ def cmd_run(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
 
         summary = cache.load("summary.json")
         if summary:
-            fp = input_fingerprint(day, events, stats, {r.source: r.status for r in results}, cfg)
-            if (summary.get("_meta") or {}).get("input_sha") == fp:
+            src = {r.source: r.status for r in results}
+            sha = (summary.get("_meta") or {}).get("input_sha")
+            if sha == input_fingerprint(day, events, stats, src, cfg):
                 log("summary: reused cached summary.json (same input)")
+            elif stats.get("ai_usage") and sha == input_fingerprint(day, events, stats, src, cfg, without_ai=True):
+                log("summary: reused cached summary.json (only AI token data is new; AI insights need --llm claude)")
             else:
                 log("summary: cached summary.json was built from different data — dropped; run with --llm claude")
                 summary = None

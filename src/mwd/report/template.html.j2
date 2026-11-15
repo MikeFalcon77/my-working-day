@@ -36,6 +36,23 @@
     <div class="card"><h2>Потоки работы</h2><ul class="items" id="workstreams"></ul></div>
   </section>
 
+  <section class="card" id="ai-card" hidden>
+    <h2>🤖 AI: куда ушли токены</h2>
+    <div class="ai-sub">Взвешенные токены (ед.) ≈ стоимость в input-токенах: чтение кэша ×0.1, запись в кэш ×1.25–2, ответ модели ×5 (веса — в конфиге [ai.weights]). Суммы — точно из логов Claude Code / Codex; деление нового контекста по источникам — оценка по размеру выдач.</div>
+    <div class="kpis ai-kpis" id="ai-kpis"></div>
+    <div class="grid2" style="margin-top:0">
+      <div><h3 class="ai-h">На что ушла стоимость <span class="it-ws">по видам шагов агента, ед.</span></h3><div id="ai-act"></div></div>
+      <div><h3 class="ai-h">Что раздувало контекст <span class="it-ws">новые токены в контексте, оценка</span></h3><div id="ai-ctx"></div></div>
+    </div>
+    <section><h3 class="ai-h">Сессии <span class="it-ws">стоимость и результат</span></h3>
+      <div class="tbl-wrap"><table><thead><tr><th>Сессия</th><th>Стоимость, ед.</th><th>Кэш-хит</th><th>Пик контекста</th><th>Результат</th><th>Сигналы</th></tr></thead><tbody id="ai-sess"></tbody></table></div>
+    </section>
+    <section class="grid2">
+      <div><h3 class="ai-h">Самые дорогие запросы <span class="it-ws">промпт и всё, что агент делал до следующего</span></h3><div id="ai-prompts"></div></div>
+      <div><h3 class="ai-h">Сигналы потерь <span class="it-ws">кандидаты, не приговор</span></h3><div id="ai-sig"></div></div>
+    </section>
+  </section>
+
   <section class="grid2">
     <div class="card"><h2>💡 Выводы</h2><div id="insights"></div></div>
     <div class="card"><h2>➡️ На завтра</h2><ul class="items" id="tomorrow"></ul></div>
@@ -142,7 +159,48 @@ items('workstreams', S.workstreams, x => x.minutes_estimate ? `<span class="it-w
 
 const ICON = {positive: '+', risk: '!', pattern: '≈', suggestion: '→'};
 const TNAME = {positive: 'хорошо', risk: 'риск', pattern: 'паттерн', suggestion: 'совет'};
-$('insights').innerHTML = (S.insights||[]).map(i => `<div class="insight"><div class="ico ${esc(i.type)}" aria-hidden="true">${ICON[i.type]||'•'}</div><div><div class="itype">${TNAME[i.type]||esc(i.type)}</div><div class="it-title">${esc(i.title)}</div><div class="it-details">${esc(i.details)}</div></div></div>`).join('') || '<div class="empty">нет</div>';
+const insights = [...(S.insights||[])].sort((a, b) => (a.area === 'ai') - (b.area === 'ai'));
+$('insights').innerHTML = insights.map(i => `<div class="insight"><div class="ico ${esc(i.type)}" aria-hidden="true">${ICON[i.type]||'•'}</div><div><div class="itype">${TNAME[i.type]||esc(i.type)}${i.area === 'ai' ? '<span class="badge-ai" title="Эффективность работы с AI-агентами">AI</span>' : ''}</div><div class="it-title">${esc(i.title)}</div><div class="it-details">${esc(i.details)}</div></div></div>`).join('') || '<div class="empty">нет</div>';
+
+// ---------- AI token usage
+(() => {
+  const A = st.ai_usage; if (!A) return;
+  $('ai-card').hidden = false;
+  const tok = n => n == null ? '—' : n >= 1e6 ? (n/1e6).toFixed(n >= 1e8 ? 0 : 1).replace('.', ',') + 'M' : n >= 1e3 ? Math.round(n/1e3) + 'k' : String(Math.round(n));
+  const plural = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}`;
+  const pct = x => x == null ? '—' : Math.round(x * 1000) / 10 + '%';
+  const subW = Object.values(A.subagents || {}).reduce((a, b) => a + b, 0);
+  const tools = Object.entries(A.by_tool || {}).map(([k, v]) => `${LABEL[k] || k} ${tok(v)}`).join(' · ');
+  const tiles = [
+    ['Стоимость дня', tok(A.weighted) + ' ед.', `${tok(A.tokens)} токенов сырьём · ${A.calls} вызовов модели` + (Object.keys(A.by_tool||{}).length > 1 ? ' · ' + tools : '')],
+    ['Кэш-хит', pct(A.cache_hit), `прочитано из кэша ${tok(A.cache_read)} · записано ${tok(A.cache_write)} · ответ ${tok(A.output)}`],
+    ['Пик контекста', tok(A.peak_ctx), 'токенов в одном запросе'],
+    ['Сабагенты', subW ? tok(subW) + ' ед.' : '—', subW ? `${Math.round(subW / A.weighted * 100)}% стоимости дня` : 'не запускались'],
+  ];
+  if (A.cost_usd != null) tiles.push(['≈ по API-ценам', '$' + A.cost_usd.toFixed(2), 'по [ai.prices] из конфига']);
+  if (A.codex_limit_pct != null) tiles.push(['Лимит Codex', `+${A.codex_limit_pct}%`, 'недельного лимита за день']);
+  tiles.push(['Сигналы', String(A.signals.length), 'кандидатов в потери']);
+  $('ai-kpis').innerHTML = tiles.map(([l,v,s]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
+  // Single-series bars: one hue, direct value labels, top 8 + the rest folded into «прочее».
+  const bars = (obj, unit) => {
+    let rows = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
+    if (rows.length > 9) rows = [...rows.slice(0, 8), ['прочее', rows.slice(8).reduce((a, r) => a + r[1], 0)]];
+    const total = rows.reduce((a, r) => a + r[1], 0) || 1, max = Math.max(1, ...rows.map(r => r[1]));
+    return rows.map(([k, v]) => `<div class="alloc-row" title="${esc(k)}: ${tok(v)}${unit} (${Math.round(v / total * 100)}%)"><div class="lab">${esc(k)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%"></div></div><div class="val">${tok(v)}</div></div>`).join('') || '<div class="empty">нет данных</div>';
+  };
+  $('ai-act').innerHTML = bars(A.by_activity, ' ед.');
+  $('ai-ctx').innerHTML = bars(A.new_context, ' токенов');
+  const maxW = Math.max(1, ...A.sessions.map(r => r.weighted));
+  $('ai-sess').innerHTML = A.sessions.map(r => `<tr><td><span class="dot" style="background:${col(r.source)}"></span> <span class="jump" data-id="${esc(r.id)}" style="cursor:pointer">${esc(r.title)}</span></td>` +
+    `<td class="num" title="${r.subagents_weighted ? 'из них сабагенты ' + tok(r.subagents_weighted) : ''}"><span class="inbar" style="width:${Math.max(2, r.weighted / maxW * 80).toFixed(0)}px"></span>${tok(r.weighted)}${r.subagents_weighted ? `<div class="it-ws" style="margin:0">сабагенты ${tok(r.subagents_weighted)}</div>` : ''}</td>` +
+    `<td class="num">${pct(r.cache_hit)}</td><td class="num">${tok(r.peak_ctx)}</td>` +
+    `<td>${r.no_outcome ? '<span class="it-ws" style="margin:0">нет видимого</span>' : [r.files && plural(r.files, 'файл', 'файла', 'файлов'), r.writes && plural(r.writes, 'запись', 'записи', 'записей'), r.links && `${r.links} PR`].filter(Boolean).join(' · ')}</td>` +
+    `<td class="num">${r.signals || ''}</td></tr>`).join('');
+  $('ai-prompts').innerHTML = (A.top_prompts || []).map(p => `<div class="sig"><span class="n">${tok(p.weighted)}</span><span><span class="what">${esc(p.text)}</span> <span class="jump" data-id="${esc(p.session)}">${hm(p.ts)}${p.until ? '–' + hm(p.until) : ''} · ${esc(p.session_title)}</span></span></div>`).join('') || '<div class="empty">нет</div>';
+  const SIG = {cache_rebuild: 'кэш собран заново', big_context: 'огромный контекст', big_result: 'огромная выдача', repeat_read: 'файл перечитан', repeat_cmd: 'команда повторена', error_streak: 'серия ошибок', compaction: 'компакция', interrupt: 'прерывания', no_outcome: 'без видимого результата'};
+  const sigN = s => ['repeat_read', 'repeat_cmd', 'error_streak', 'compaction', 'interrupt', 'big_context'].includes(s.kind) ? `${s.n}×` : tok(s.n);
+  $('ai-sig').innerHTML = (A.signals || []).map(s => `<div class="sig"><span class="n">${esc(sigN(s))}</span><span><b>${esc(SIG[s.kind] || s.kind)}</b> <span class="what">${esc(s.label)}</span> <span class="jump" data-id="${esc(s.session)}">${s.ts ? hm(s.ts) + ' · ' : ''}${esc(s.session_title)}</span></span></div>`).join('') || '<div class="empty">не найдено</div>';
+})();
 
 // ---------- time allocation (single series → one color, direct value labels)
 const alloc = (S.time_allocation||[]).filter(a => a.minutes > 0).sort((a,b) => b.minutes - a.minutes);

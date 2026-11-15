@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
+from .ai_usage import aggregate_day
 from .models import Event
 from .timeutil import Day
 
@@ -133,7 +134,7 @@ def compute_stats(day: Day, events: list[Event], now: datetime | None = None,
     bb_kinds = ("bb_pr_opened", "bb_pr_merged", "bb_pr_declined", "bb_pr_approved", "bb_pr_review", "bb_pr_comment",
                 "bb_pr_push", "bb_pr_updated")
     my_prs = {(e.meta.get("repo"), e.meta.get("number") or e.meta.get("pr")) for e in mine if e.kind in pr_kinds + bb_kinds}
-    return {
+    out = {
         "meeting_minutes": _minutes(meeting_iv),
         "meeting_minutes_unknown": _minutes(unknown_iv),
         "meetings": len(meetings),
@@ -167,6 +168,12 @@ def compute_stats(day: Day, events: list[Event], now: datetime | None = None,
         "by_source": dict(by_source),
         "workstreams": {k: v for k, v in sorted(streams.items(), key=lambda kv: -len(kv[1]))},
     }
+    # Token usage of AI sessions (only when the session logs carried it: old caches stay unchanged).
+    ai = aggregate_day(events)
+    if ai:
+        out.update(ai_tokens=ai["tokens"], ai_weighted=ai["weighted"], ai_cache_hit=ai["cache_hit"],
+                   ai_cost_usd=ai["cost_usd"], ai_signals=len(ai["signals"]), ai_usage=ai)
+    return out
 
 
 def skipped(e: Event) -> bool:

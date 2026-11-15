@@ -38,6 +38,31 @@ parallel = 4     # concurrent fetcher runs per source (a source may override)
 retries = 3
 throttle_backoff_s = 20
 
+# Token usage of AI sessions (Claude Code / Codex logs): "where the tokens went" + waste signals.
+# Changing these needs a re-collect of the sessions: mwd run --refresh claude_code,codex
+[ai]
+big_result_tokens = 25000     # one tool output larger than this (estimate: chars / 4) is a signal
+big_context_tokens = 200000   # model calls made with a larger context are a signal
+repeat_n = 3                  # the same file read / the same command run N+ times, N+ tool errors in a row
+
+# "Weighted tokens" ≈ cost in fresh-input tokens (ratios of API list prices). A tool-specific table
+# ([ai.weights.claude_code] / [ai.weights.codex]) overrides the default one.
+[ai.weights.default]
+fresh = 1.0
+cache_write = 1.25     # 5-minute cache
+cache_write_1h = 2.0   # 1-hour cache
+cache_read = 0.1
+output = 5.0
+
+# Optional API-equivalent cost in USD per 1M tokens, by model-name prefix (longest prefix wins):
+# [ai.prices."claude-opus"]
+# input = 0.0
+# cache_write = 0.0
+# cache_write_1h = 0.0
+# cache_read = 0.0
+# output = 0.0
+[ai.prices]
+
 [sources.claude_code]
 enabled = true
 root = "~/.claude/projects"
@@ -68,7 +93,7 @@ enabled = false
 
 [sources.browser]
 enabled = true
-chrome_dir = "~/Library/Application Support/Google/Chrome"   # all profiles (Default, Profile N)
+# chrome_dir: auto-detected per OS (macOS/Linux/Windows); set browser.chrome_dir in personal.yaml to override
 max_dwell_min = 15
 skip_pattern = "/(login|logout)|samlsso|oauth|/secure/Dashboard|/plugins/servlet/(samlsso|oauth)"
 # Only URLs matching `like` are read from history; `pattern` classifies them, `id` names the page.

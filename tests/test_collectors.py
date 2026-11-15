@@ -538,3 +538,35 @@ def test_outage_stops_retries_early(monkeypatch):
     assert all(not o.ok for o in out)
     assert len(calls) == 2  # first round + one retry, not 1 + 3
     assert any("outage" in n for n in gw.notes)
+
+
+def test_from_cache_run_never_wipes_good_cache(tmp_path, monkeypatch):
+    """A disabled source must not trigger phase-2 re-collects; a failed re-collect keeps the cached day."""
+    from datetime import date as _date
+
+    from mwd import cli
+    from mwd.cache import Cache
+    from mwd.models import SourceResult as SR
+    from mwd.timeutil import Day as _Day
+
+    calls = []
+
+    def fake(name, status):
+        def fn(day, src, cfg):
+            calls.append(name)
+            return SR(name, status=status, warnings=["boom"] if status == "error" else [])
+        return fn
+
+    monkeypatch.setattr(cli, "COLLECTORS", {"git": fake("git", "ok"), "discord": fake("discord", "ok"),
+                                            "jira": fake("jira", "error")})
+    cfg = {"sources": {"git": {"enabled": True}, "discord": {"enabled": False}, "jira": {"enabled": True}}}
+    day = _Day.of(_date(2026, 11, 2))
+    cache = Cache(str(tmp_path), "2026-11-02")
+    ev = Event(id="j1", source="jira", kind="jira_change", ts="2026-11-02T10:00:00+02:00", title="ABC-1")
+    cache.save_source(SR("git"))
+    cache.save_source(SR("jira", events=[ev]))
+    out = cli.collect_all(day, cfg, ["git", "discord", "jira"], cache, True, {})
+    assert calls == []  # discord is disabled: nothing changed, jira stays cached
+    out = cli.collect_all(day, cfg, ["git", "discord", "jira"], cache, True, {}, refresh={"jira"})
+    assert calls == ["jira"] and len(next(r for r in out if r.source == "jira").events) == 1
+    assert cache.load_source("jira").status == "ok" and len(cache.load_source("jira").events) == 1

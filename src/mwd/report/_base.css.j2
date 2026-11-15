@@ -106,5 +106,19 @@ tr.detail td { background: var(--surface-2); white-space: pre-wrap; color: var(-
 td.tm { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-2); }
 .kind { color: var(--muted); white-space: nowrap; }
 .warn { color: var(--text-2); font-size: 12px; margin: 4px 0 0 18px; }
+/* AI token usage */
+.badge-ai { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .04em; padding: 0 6px;
+  border-radius: 4px; border: 1px solid var(--border); color: var(--text-2); margin-left: 6px; vertical-align: 1px; }
+.ai-sub { color: var(--muted); font-size: 12px; margin: -6px 0 12px; }
+.ai-kpis { margin-top: 0; margin-bottom: 16px; }
+.ai-kpis .kpi { background: var(--surface-2); border-color: transparent; }
+h3.ai-h { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 0 0 8px; }
+.sig { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; font-size: 13px; }
+.sig .n { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; flex: none; min-width: 52px; text-align: right; }
+.sig .what { color: var(--text-2); }
+.sig .jump { cursor: pointer; color: var(--muted); font-size: 12px; }
+.sig .jump:hover { color: var(--text); text-decoration: underline; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inbar { display: inline-block; height: 8px; background: var(--bar); border-radius: 0 3px 3px 0; vertical-align: middle; margin-right: 6px; }
 .foot { color: var(--muted); font-size: 12px; margin-top: 28px; }
 .empty { color: var(--muted); font-style: italic; }

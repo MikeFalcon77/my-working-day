@@ -61,6 +61,8 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
         pages += 1
         if not out.ok:
             res.warnings.append(f"jira_search: {out.error}")
+            if pages == 1:  # no candidate list at all: "nothing found" would be a lie
+                res.status = "error"
             break
         data = next((d for d in _objects_of(out.payloads) if "issues" in d), None)
         res.raw.setdefault("search_pages", []).append(out.payloads if data is None else {k: data.get(k) for k in ("total", "start_at")})
@@ -86,7 +88,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
     if len(keys) > cap:
         res.warnings.append(f"{len(keys) - cap} candidate issues over max_issues={cap} skipped")
     res.raw["candidates"] = cand
-    if not cand:
+    if not cand or res.status == "error":
         return res
 
     # Round 2: details with changelog + comments, without touching my view history.
@@ -154,6 +156,6 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             ))
     if gw.used:
         res.warnings.insert(0, f"transport: {gw.used}; candidates: {len(cand)} (JQL {from_jql}, browser {len(viewed)})")
-    if any(w.startswith(("jira_get_issue", "jira_search")) for w in res.warnings):
+    if res.status != "error" and any(w.startswith(("jira_get_issue", "jira_search")) for w in res.warnings):
         res.status = "partial"
     return res

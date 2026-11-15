@@ -22,6 +22,8 @@ METRICS = [
     ("review_actions", "…в чужих PR", "n"),
     ("writes_via_agent", "Через агента", "n"),
     ("context_switches", "Переключения", "n"),
+    ("ai_weighted", "AI-токены (взвеш.)", "tok"),
+    ("ai_cache_hit", "AI: кэш-хит", "pct"),
 ]
 WORK_TYPES = ("gh_pr", "gh_issue", "bb_pr", "jira")
 CLOSED_PR = {"merged", "closed", "declined"}
@@ -266,6 +268,7 @@ def build_period(store: Store, period: Period, cfg: dict[str, Any], today: date 
     jira_open.sort(key=lambda x: -(x["idle_days"] or 0))
 
     return {
+        "ai": ai_period(day_rows),
         "id": period.id, "kind": period.kind, "label": period.label,
         "start": s, "end": e, "prev": {"start": prev.start.isoformat(), "end": prev.end.isoformat(),
                                        "label": prev.label, "days_with_data": len(prev_days)},
@@ -277,6 +280,47 @@ def build_period(store: Store, period: Period, cfg: dict[str, Any], today: date 
         "tails": {"my_open_prs": my_open, "jira_open": jira_open},
         "pr_split": {"own": sum(own_by_day.values()), "others": sum(rev_by_day.values())},
         "usual_hours": usual_hours(ident.get("usual_hours")),
+    }
+
+
+def ai_period(day_rows: dict[str, Any]) -> dict[str, Any] | None:
+    """AI token usage over the period, merged from each day's stats.ai_usage."""
+    from collections import Counter
+
+    tot: Counter[str] = Counter()
+    by_act: Counter[str] = Counter()
+    nc: Counter[str] = Counter()
+    subs: Counter[str] = Counter()
+    by_project: Counter[str] = Counter()
+    sig: Counter[str] = Counter()
+    sessions, limit, cost, priced, n = [], 0.0, 0.0, False, 0
+    for d, row in sorted(day_rows.items()):
+        ai = (json.loads(row["stats"] or "{}") or {}).get("ai_usage")
+        if not ai:
+            continue
+        n += 1
+        tot.update({k: ai.get(k) or 0 for k in ("calls", "tokens", "weighted", "fresh", "cache_write", "cache_read", "output")})
+        by_act.update(ai.get("by_activity") or {})
+        nc.update(ai.get("new_context") or {})
+        subs.update(ai.get("subagents") or {})
+        sig.update(x["kind"] for x in ai.get("signals") or [])
+        limit += ai.get("codex_limit_pct") or 0
+        if ai.get("cost_usd") is not None:
+            cost, priced = cost + ai["cost_usd"], True
+        for r in ai.get("sessions") or []:
+            m = re.match(r"\[([^\]]+)\]", r["title"])
+            by_project[m[1] if m else "?"] += r["weighted"]
+            sessions.append(r | {"date": d})
+    if not n:
+        return None
+    inputs = tot["fresh"] + tot["cache_write"] + tot["cache_read"]
+    return {
+        "days": n, **dict(tot), "cache_hit": round(tot["cache_read"] / inputs, 3) if inputs else None,
+        "cost_usd": round(cost, 2) if priced else None, "codex_limit_pct": round(limit, 1) or None,
+        "by_activity": dict(by_act.most_common()), "new_context": dict(nc.most_common()),
+        "subagents": dict(subs.most_common()), "by_project": dict(by_project.most_common()),
+        "signals": dict(sig.most_common()),
+        "top_sessions": sorted(sessions, key=lambda r: -r["weighted"])[:10],
     }
 
 

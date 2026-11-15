@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from ..ai_usage import Usage
 from ..models import Event, clip, stable_id
 from ..timeutil import Day, to_local_iso
 
@@ -95,6 +96,7 @@ class SessionAcc:
     links: set[str] = field(default_factory=set)
     last_answer: str | None = None
     agent_writes: list[tuple[datetime, str, str]] = field(default_factory=list)  # (ts, target, what)
+    usage: Usage = field(default_factory=Usage)  # model calls and tool-result sizes, for meta.tokens
 
     def note_command(self, ts: datetime | None, cmd: str) -> None:
         if ts is not None and cmd:

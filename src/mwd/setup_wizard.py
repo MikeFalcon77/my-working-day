@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-from .config import load_config
+from .config import default_chrome_dir, load_config
 from .timeutil import local_tz
 
 CONFIG_DIR = Path("~/.config/mwd").expanduser()
@@ -60,7 +60,7 @@ def detect() -> dict[str, Any]:
         "claude": (home / ".claude" / "projects").is_dir(),
         "codex": (home / ".codex" / "sessions").is_dir(),
         "gh": bool(shutil.which("gh")),
-        "chrome": (home / "Library/Application Support/Google/Chrome").is_dir(),
+        "chrome": Path(default_chrome_dir()).expanduser().is_dir(),
     }
 
 

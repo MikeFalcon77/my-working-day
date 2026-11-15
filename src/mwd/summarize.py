@@ -69,9 +69,11 @@ SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["type", "title", "details"],
+                "required": ["type", "area", "title", "details"],
                 "properties": {
                     "type": {"type": "string", "enum": ["positive", "risk", "pattern", "suggestion"]},
+                    "area": {"type": "string", "enum": ["work", "ai"],
+                             "description": "ai — про эффективность работы с AI-агентами (токены), work — остальное"},
                     "title": {"type": "string"},
                     "details": {"type": "string"},
                 },
@@ -139,7 +141,28 @@ AI-агентов Claude Code / Codex, плюс уже посчитанные м
 - В meetings у каждой встречи укажи статус: был (attended), не был (not_attended), не проверить
   (unknown, Zoom), ещё не прошла (в будущем относительно времени сбора).
 - insights: 3–6 наблюдений — фрагментация, переключения контекста, блокеры, что ускорило/замедлило,
-  конкретные предложения.
+  конкретные предложения (area=work).
+- Эффективность AI-агентов (если в metrics есть ai_usage): ещё 1–3 пункта insights с area=ai —
+  highlights (positive) и lowlights (risk), при необходимости один suggestion. Только по цифрам и
+  сигналам из ai_usage, каждую цифру называй (≈ токенов, %, число вызовов). Как читать:
+  weighted — «взвешенные токены» ≈ стоимость в input-токенах (чтение кэша дёшево, запись и вывод
+  дороги); by_activity — на что ушла стоимость (каждый шаг агента заново читает весь контекст);
+  new_context — что раздувало контекст (выдачи инструментов, мои промпты, ответы модели, пересборка
+  кэша после паузы/смены модели, компакция); sessions — стоимость и результат каждой сессии (files,
+  writes, links); signals — кандидаты в потери: cache_rebuild (пауза дольше TTL или смена модели —
+  кэш собирается заново), big_context (шаги при огромном контексте), big_result (огромная выдача
+  инструмента), repeat_read/repeat_cmd (повторы), error_streak, compaction, interrupt, no_outcome
+  (дорогая сессия без видимого результата — может быть исследованием, не называй её бесполезной).
+  Сессии называй по заголовку (title из ai_usage.sessions), не по id. Каждый сигнал относится только
+  к своей сессии (session/session_title) — не приписывай сигналы одной сессии другой; суммы по дню
+  (new_context, by_activity) — за все сессии, не за одну. weighted сессии включает её сабагентов
+  (subagents_weighted); доля из сигнала big_context — от основного потока без сабагентов, так и пиши.
+  top_prompts: стоимость промпта = всё, что агент делал от from до until (до следующего моего
+  промпта); если интервал длинный — это автономная работа агента, а не один дорогой вопрос.
+  Хорошо: высокий cache_hit, результат (PR, коммиты, файлы) при умеренной стоимости, сабагенты для
+  разведки вместо роста основного контекста. Советы — конкретные и проверяемые: новая сессия/«/clear»
+  между независимыми задачами, не держать контекст > 200k, читать файлы фрагментами, ограничивать
+  вывод тестов/логов, не переключать модель посреди задачи, не делать долгих пауз посреди сессии.
 """
 
 
@@ -180,9 +203,22 @@ def event_line(e: Event, body_limit: int, projects: set[str] | None = None, day_
     return d
 
 
+def ai_brief(ai: dict[str, Any]) -> dict[str, Any]:
+    """AI usage for the model: session ids (usable as evidence) instead of repeated titles."""
+    return ai | {
+        "signals": [x | {"session_title": clip(x.get("session_title") or "", 60)} for x in ai.get("signals", [])][:30],
+        "top_prompts": [{"session": p["session"], "session_title": clip(p.get("session_title") or "", 60),
+                         "from": p["ts"][11:16], "until": (p.get("until") or "")[11:16], "weighted": p["weighted"],
+                         "text": clip(p["text"], 100)} for p in ai.get("top_prompts", [])[:6]],
+        "sessions": [{k: v for k, v in r.items() if k not in ("source", "tokens")} for r in ai.get("sessions", [])[:10]],
+    }
+
+
 def build_input(day: Day, events: list[Event], stats: dict[str, Any], sources: dict[str, str],
                 max_chars: int) -> str:
-    st = {k: v for k, v in stats.items() if k not in ("workstreams", "by_kind")}
+    st = {k: v for k, v in stats.items() if k not in ("workstreams", "by_kind", "ai_usage")}
+    if stats.get("ai_usage"):
+        st["ai_usage"] = ai_brief(stats["ai_usage"])
     projects = known_jira_projects(events)
     for limit in (900, 500, 300, 160, 80):
         payload = {
@@ -292,9 +328,16 @@ def summarize(day: Day, events: list[Event], stats: dict[str, Any], sources: dic
     return summary, data
 
 
+# Token-usage stats (added later than the rest): a summary built before them stays valid without them.
+AI_TOKEN_KEYS = ("ai_tokens", "ai_weighted", "ai_cache_hit", "ai_cost_usd", "ai_signals", "ai_usage")
+
+
 def input_fingerprint(day: Day, events: list[Event], stats: dict[str, Any], sources: dict[str, str],
-                      cfg: dict[str, Any]) -> str:
-    """Fingerprint of exactly what the LLM would see — a cached summary is valid only for the same input."""
+                      cfg: dict[str, Any], without_ai: bool = False) -> str:
+    """Fingerprint of exactly what the LLM would see — a cached summary is valid only for the same input.
+    without_ai: the same input minus token-usage stats (what a summary from before them was built on)."""
+    if without_ai:
+        stats = {k: v for k, v in stats.items() if k not in AI_TOKEN_KEYS}
     data = build_input(day, events, stats, sources, int(cfg["llm"]["max_input_chars"]))
     return hashlib.sha256(data.encode()).hexdigest()[:16]
 
@@ -326,9 +369,11 @@ PERIOD_SCHEMA: dict[str, Any] = {
             "items": {
                 "type": "object",
                 "additionalProperties": False,
-                "required": ["type", "title", "details"],
+                "required": ["type", "area", "title", "details"],
                 "properties": {
                     "type": {"type": "string", "enum": ["positive", "risk", "pattern", "suggestion"]},
+                    "area": {"type": "string", "enum": ["work", "ai"],
+                             "description": "ai — про эффективность работы с AI-агентами (токены), work — остальное"},
                     "title": {"type": "string"},
                     "details": {"type": "string"},
                 },
@@ -353,6 +398,11 @@ PERIOD_INSTRUCTIONS = """Ты — аналитик рабочего период
 - stuck: мои открытые PR и задачи с idle_days ≥ 2, длинные lifetime_days без закрытия.
 - Обычный режим работы: {usual_hours}; отмечай только отклонения от него. Рабочий день может
   заканчиваться после полуночи (часы > 24 в window — это ночь следующего календарного дня).
+- insights: area=work — про работу; если есть ai_usage — ещё 1–3 пункта area=ai: highlights/lowlights
+  эффективности AI-агентов только по его цифрам (weighted — взвешенные токены ≈ стоимость в
+  input-токенах; by_activity — на что ушла стоимость; by_project; subagents; signals — сколько раз
+  за период: cache_rebuild, big_context, big_result, repeat_*, compaction, no_outcome; top_sessions —
+  самые дорогие сессии и их результат). Тренд ai_weighted/ai_cache_hit — в trends, если заметен.
 """
 
 
@@ -375,6 +425,10 @@ def build_period_input(p: dict[str, Any], limit: int) -> str:
                      for m in p["meetings"][:20]],
         "repos": [{"key": r["key"], "days_active": r["days_active"], "act": r["act"]} for r in p["repos"][:10]],
     }
+    if p.get("ai"):
+        data["ai_usage"] = p["ai"] | {"top_sessions": [
+            {k: r.get(k) for k in ("date", "title", "weighted", "cache_hit", "peak_ctx", "files", "writes", "links",
+                                   "signals", "no_outcome")} for r in p["ai"]["top_sessions"]]}
     text = json.dumps(data, ensure_ascii=False, default=str)
     while len(text) > limit and data["work_items"]:
         data["work_items"] = data["work_items"][: len(data["work_items"]) * 3 // 4]

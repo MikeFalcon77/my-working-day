@@ -73,6 +73,23 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
   </section>
   <section class="card"><h2>➡️ Фокус дальше</h2><ul class="items" id="next_focus"></ul></section>
 
+  <section class="card" id="ai-card" hidden>
+    <h2>🤖 AI: куда ушли токены <span class="it-ws" id="ai-note"></span></h2>
+    <div class="ai-sub">Взвешенные токены (ед.) ≈ стоимость в input-токенах (веса — [ai.weights]). Дни без логов сессий с токенами не учитываются.</div>
+    <div class="kpis ai-kpis" id="ai-kpis"></div>
+    <div class="grid2" style="margin-top:0">
+      <div><h3 class="ai-h">На что ушла стоимость, ед.</h3><div id="ai-act"></div></div>
+      <div><h3 class="ai-h">По проектам, ед.</h3><div id="ai-proj"></div></div>
+    </div>
+    <section class="grid2">
+      <div><h3 class="ai-h">Что раздувало контекст <span class="it-ws">оценка</span></h3><div id="ai-ctx"></div></div>
+      <div><h3 class="ai-h">Сигналы потерь за период <span class="it-ws">сколько раз</span></h3><div id="ai-sig"></div></div>
+    </section>
+    <section><h3 class="ai-h">Самые дорогие сессии</h3>
+      <div class="tbl-wrap"><table><thead><tr><th>День</th><th>Сессия</th><th>Стоимость, ед.</th><th>Кэш-хит</th><th>Пик контекста</th><th>Результат</th></tr></thead><tbody id="ai-sess"></tbody></table></div>
+    </section>
+  </section>
+
   <section class="card">
     <h2>По дням <span class="it-ws" id="trend-note"></span></h2>
     <div class="sm" id="charts"></div>
@@ -132,7 +149,9 @@ const S = P.summary || {};
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtMin = m => { m = Math.round(m || 0); return m >= 60 ? `${Math.floor(m/60)} ч ${String(m%60).padStart(2,'0')} м` : `${m} м`; };
-const fmtVal = (v, unit) => v == null ? '—' : unit === 'min' ? fmtMin(v) : (Math.round(v * 10) / 10).toLocaleString('ru-RU');
+const tok = n => n == null ? '—' : n >= 1e6 ? (n/1e6).toFixed(n >= 1e8 ? 0 : 1).replace('.', ',') + 'M' : n >= 1e3 ? Math.round(n/1e3) + 'k' : String(Math.round(n));
+const fmtVal = (v, unit) => v == null ? '—' : unit === 'min' ? fmtMin(v) : unit === 'tok' ? tok(v)
+  : unit === 'pct' ? Math.round(v * 1000) / 10 + '%' : (Math.round(v * 10) / 10).toLocaleString('ru-RU');
 const dm = iso => `${iso.slice(8,10)}.${iso.slice(5,7)}`;
 const hh = h => { if (h == null) return '—'; const m = Math.round(h * 60); const H = Math.floor(m / 60);
   return `${String(H % 24).padStart(2,'0')}:${String(m % 60).padStart(2,'0')}${H >= 24 ? '⁺¹' : ''}`; };
@@ -155,7 +174,7 @@ $('kpis').innerHTML = P.metrics.filter(m => T[m.key]).map(m => {
   const d = t.delta_pct == null ? (P.prev.days_with_data ? '' : 'нет данных за прошлый период')
     : `${t.delta_pct > 0 ? '▲ +' : t.delta_pct < 0 ? '▼ ' : '± '}${t.delta_pct}% к «${P.prev.label}»`;
   return `<div class="kpi"><div class="l">${esc(m.label)} · в день</div><div class="v">${fmtVal(t.avg, m.unit)}</div>`
-    + `<div class="s">всего ${fmtVal(t.sum, m.unit)} за ${t.n} дн.</div><div class="d">${esc(d)}</div></div>`;
+    + `<div class="s">${m.unit === 'pct' ? 'среднее' : 'всего ' + fmtVal(t.sum, m.unit)} за ${t.n} дн.</div><div class="d">${esc(d)}</div></div>`;
 }).join('');
 
 // ---------- summary blocks
@@ -178,8 +197,43 @@ function items(id, arr) {
 }
 ['highlights', 'stuck', 'trends', 'next_focus'].forEach(k => items(k, S[k]));
 const ICO = {positive: '+', risk: '!', pattern: '~', suggestion: '→'};
-$('insights').innerHTML = (S.insights || []).map(i => `<div class="insight"><div class="ico ${i.type}">${ICO[i.type]||'·'}</div>`
-  + `<div><div class="itype">${esc(i.type)}</div><div class="it-title">${esc(i.title)}</div><div class="it-details">${esc(i.details)}</div></div></div>`).join('') || '<div class="empty">—</div>';
+const TNAME = {positive: 'хорошо', risk: 'риск', pattern: 'паттерн', suggestion: 'совет'};
+$('insights').innerHTML = [...(S.insights || [])].sort((a, b) => (a.area === 'ai') - (b.area === 'ai')).map(i => `<div class="insight"><div class="ico ${esc(i.type)}">${ICO[i.type]||'·'}</div>`
+  + `<div><div class="itype">${esc(TNAME[i.type] || i.type)}${i.area === 'ai' ? '<span class="badge-ai">AI</span>' : ''}</div><div class="it-title">${esc(i.title)}</div><div class="it-details">${esc(i.details)}</div></div></div>`).join('') || '<div class="empty">—</div>';
+
+// ---------- AI token usage over the period
+(() => {
+  const A = P.ai; if (!A) return;
+  $('ai-card').hidden = false;
+  $('ai-note').textContent = `данные за ${A.days} дн.`;
+  const plural = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}`;
+  const pct = x => x == null ? '—' : Math.round(x * 1000) / 10 + '%';
+  const subW = Object.values(A.subagents || {}).reduce((a, b) => a + b, 0);
+  const tiles = [
+    ['Стоимость за период', tok(A.weighted) + ' ед.', `${tok(A.tokens)} токенов сырьём · ${A.calls} вызовов`],
+    ['Кэш-хит', pct(A.cache_hit), `прочитано из кэша ${tok(A.cache_read)}`],
+    ['Сабагенты', subW ? tok(subW) + ' ед.' : '—', subW ? `${Math.round(subW / A.weighted * 100)}% стоимости` : ''],
+  ];
+  if (A.cost_usd != null) tiles.push(['≈ по API-ценам', '$' + A.cost_usd.toFixed(2), '[ai.prices]']);
+  if (A.codex_limit_pct != null) tiles.push(['Лимит Codex', `+${A.codex_limit_pct}%`, 'сумма приростов за дни']);
+  $('ai-kpis').innerHTML = tiles.map(([l,v,s]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
+  const bars = (obj, fmt) => {
+    let rows = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
+    if (rows.length > 9) rows = [...rows.slice(0, 8), ['прочее', rows.slice(8).reduce((a, r) => a + r[1], 0)]];
+    const total = rows.reduce((a, r) => a + r[1], 0) || 1, max = Math.max(1, ...rows.map(r => r[1]));
+    return rows.map(([k, v]) => `<div class="alloc-row" title="${esc(k)}: ${fmt(v)} (${Math.round(v / total * 100)}%)"><div class="lab">${esc(k)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%"></div></div><div class="val">${fmt(v)}</div></div>`).join('') || '<div class="empty">нет данных</div>';
+  };
+  const SIG = {cache_rebuild: 'кэш собран заново', big_context: 'огромный контекст', big_result: 'огромная выдача', repeat_read: 'файл перечитан', repeat_cmd: 'команда повторена', error_streak: 'серия ошибок', compaction: 'компакция', interrupt: 'прерывания', no_outcome: 'дорогая сессия без видимого результата'};
+  $('ai-act').innerHTML = bars(A.by_activity, tok);
+  $('ai-proj').innerHTML = bars(A.by_project, tok);
+  $('ai-ctx').innerHTML = bars(A.new_context, tok);
+  $('ai-sig').innerHTML = bars(Object.fromEntries(Object.entries(A.signals || {}).map(([k, v]) => [SIG[k] || k, v])), v => String(v));
+  const maxW = Math.max(1, ...A.top_sessions.map(r => r.weighted));
+  $('ai-sess').innerHTML = A.top_sessions.map(r => `<tr><td class="tm"><a href="${r.date}.html">${dm(r.date)}</a></td><td>${esc(r.title)}</td>` +
+    `<td class="num"><span class="inbar" style="width:${Math.max(2, r.weighted / maxW * 80).toFixed(0)}px"></span>${tok(r.weighted)}</td>` +
+    `<td class="num">${pct(r.cache_hit)}</td><td class="num">${tok(r.peak_ctx)}</td>` +
+    `<td>${r.no_outcome ? '<span class="it-ws" style="margin:0">нет видимого</span>' : [r.files && plural(r.files, 'файл', 'файла', 'файлов'), r.writes && plural(r.writes, 'запись', 'записи', 'записей'), r.links && `${r.links} PR`].filter(Boolean).join(' · ')}</td></tr>`).join('');
+})();
 
 // ---------- tooltip
 const tip = $('tip');
