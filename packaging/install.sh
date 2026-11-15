@@ -1,5 +1,5 @@
 #!/bin/sh
-# mwd installer (macOS). Usage: ./install.sh   — run from the unpacked archive.
+# mwd installer (macOS, Linux). Usage: ./install.sh   — run from the unpacked archive.
 set -e
 cd "$(dirname "$0")"
 WHEEL=$(ls mwd-*.whl 2>/dev/null | head -n 1)

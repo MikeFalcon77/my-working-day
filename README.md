@@ -19,10 +19,10 @@ MCP-серверы, из которых они и собираются.
 
 | Что | Зачем | Как |
 |---|---|---|
-| macOS | Пути к Chrome, Claude Code, Codex | — |
+| macOS или Linux | Путь к истории Chrome определяется автоматически (на Linux — `~/.config/google-chrome` или `chromium`) | — |
 | [Claude Code](https://claude.com/claude-code) с входом через **claude.ai** | MCP-источники и саммари | `curl -fsSL https://claude.ai/install.sh \| bash`, затем `claude auth login` |
 | Коннектор **Microsoft 365** в claude.ai | Teams, Outlook, календарь | claude.ai → Settings → Connectors → Microsoft 365 → Connect |
-| GitHub CLI | GitHub | `brew install gh && gh auth login` |
+| GitHub CLI | GitHub | `brew install gh` (Linux: пакет `gh` из репозитория GitHub CLI), затем `gh auth login` |
 | Корпоративный VPN | Jira, Confluence, Bitbucket (корпоративные MCP) | — |
 | Codex CLI (необязательно) | Сессии Codex; саммари через Codex | `brew install codex && codex login` |
 | Telegram API (необязательно) | Telegram | см. [Telegram](#telegram) |
@@ -30,7 +30,7 @@ MCP-серверы, из которых они и собираются.
 ### Установка из архива
 
 ```bash
-unzip mwd-0.3.0-macos.zip && cd mwd-0.3.0
+unzip mwd-0.3.0.zip && cd mwd-0.3.0
 ./install.sh
 ```
 
@@ -288,7 +288,7 @@ uv sync --extra telegram --group dev
 uv run --group dev pytest
 uv run mwd run --open          # из исходников
 uv build                       # dist/*.whl и *.tar.gz
-./packaging/build-dist.sh      # архив для установки: dist/mwd-<версия>-macos.zip
+./packaging/build-dist.sh      # архив для установки: dist/mwd-<версия>.zip
 ```
 
 Структура: `src/mwd/collectors/` — по одному коллектору на источник; `mcp_gateway.py` — выполнение
