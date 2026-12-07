@@ -12,11 +12,13 @@ model = "claude-haiku-5-5"   # executes the fixed MCP calls; its text is ignored
 parallel = 4
 retries = 3
 
-# Another company's Bitbucket / Atlassian MCP endpoints:
-# [sources.bitbucket]
-# url = "https://mcp.example.com/bitbucket/"
-# web_host = "git.example.com"
-# remote_hosts_re = "git\\.example\\.com"
+# Jira / Confluence / Bitbucket addresses and access mode go to personal.yaml (jira.url, jira.access, ...).
+# Technical knobs per service, e.g. a direct MCP transport instead of Claude Code, or limits:
 # [sources.jira]
-# url = "https://mcp.example.com/jira/"
-# url_template = "https://jira.example.com/browse/{key}"
+# transport = "direct"          # with access: mcp — talk to mcp_url over HTTP without Claude Code
+# headers = { Authorization = "Bearer ${MY_MCP_TOKEN}" }
+# max_issues = 150
+# [sources.bitbucket]
+# api_url = "https://api.bitbucket.org/2.0"   # Bitbucket Cloud API base
+# token_env = "MY_BB_TOKEN"                   # other env variable names for the token / user
+# user_env = "MY_BB_USER"

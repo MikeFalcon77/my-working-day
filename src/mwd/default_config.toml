@@ -78,7 +78,7 @@ max_prompts_per_session = 40
 
 [sources.git]
 enabled = true
-roots = ["~/projects", "~/work"]
+roots = ["~/projects"]
 max_depth = 2
 # Extended regex (case-insensitive) against "Name <email>" of the commit author (personal.yaml: me.git_author_pattern).
 author_pattern = ""
@@ -97,11 +97,9 @@ enabled = true
 max_dwell_min = 15
 skip_pattern = "/(login|logout)|samlsso|oauth|/secure/Dashboard|/plugins/servlet/(samlsso|oauth)"
 # Only URLs matching `like` are read from history; `pattern` classifies them, `id` names the page.
-rules = [
-  { site = "jira", like = "https://jira.example.com/browse/%", pattern = "jira\\.example\\.com/browse/([A-Z][A-Z0-9]+-\\d+)", id = "\\1", kind = "jira_view", label = "открыл Jira" },
-  { site = "confluence", like = "https://confluence.example.com/%", pattern = "confluence\\.example\\.com/(display/[^?#]+|pages/viewpage\\.action\\?pageId=\\d+|spaces/[^?#]+/pages/\\d+)", id = "\\1", kind = "confluence_view", label = "открыл Confluence", strip_query = false },
-  { site = "bitbucket", like = "https://git.example.com/projects/%", pattern = "git\\.example\\.com/projects/([^/]+)/repos/([^/]+)/pull-requests/(\\d+)", id = "\\1/\\2#\\3", kind = "bb_pr_view", label = "открыл PR" },
-]
+# Rules for Jira / Confluence / Bitbucket / GitHub orgs are generated from personal.yaml
+# (jira.url, confluence.url, bitbucket.url, github.orgs_in_browser); add your own here.
+rules = []
 
 [sources.telegram]
 enabled = false
@@ -213,13 +211,22 @@ kind = "teams_received"
 map = { id = ["id"], title = ["subject", "summary"], ts = ["createdDateTime"], url = ["webUrl"], actor = ["from.displayName"], body = ["summary"] }
 meta = ["id", "chatId", "channelUri"]
 
-# Corp Atlassian / Bitbucket MCP servers (need VPN). They require OAuth, which lives in
-# Claude Code, so transport = "claude" (fixed calls + raw tool_result capture + args check).
+# Jira / Confluence / Bitbucket. Set them up in personal.yaml (`mwd init` asks):
+#   <service>.url     web address of the server (REST API base and links in the report)
+#   <service>.access  "api" — direct REST with a token from env MWD_<SERVICE>_TOKEN (+ MWD_<SERVICE>_USER
+#                             for basic auth); Jira/Confluence Cloud + Server/DC, Bitbucket Server/DC + Cloud
+#                     "mcp" — an MCP server (mcp-atlassian style tool names) at <service>.mcp_url, called
+#                             through Claude Code when its OAuth lives there (mcp_server = name in `claude mcp list`)
+#   <service>.vpn     true if the server is only reachable over a VPN (doctor then says so)
 [sources.jira]
-enabled = true
-transport = "claude"
-url = "https://mcp.example.com/jira/"
-claude_server = "jira"
+enabled = false
+access = "api"         # api | mcp
+url = ""               # e.g. https://jira.example.com or https://example.atlassian.net
+auth = ""              # bearer (PAT, Server/DC) | basic (Cloud: e-mail + API token); empty = by host
+flavor = ""            # cloud | server; empty = by host (*.atlassian.net = cloud)
+vpn = false
+mcp_url = ""           # access = "mcp" only
+claude_server = "jira" # access = "mcp": server name in Claude Code
 
 # Only my own actions count: changelog entries and comments authored by me (see collectors/jira.py).
 # Candidates: issues involving me updated in a widened window (Jira evaluates dates in the server
@@ -227,16 +234,20 @@ claude_server = "jira"
 # No upper bound: `updated` is the issue's *latest* change, so an issue I touched that day and
 # someone touched later would drop out when re-running a past day. Oldest first under the cap.
 candidate_jql = "(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser() OR worklogAuthor = currentUser()) AND updated >= \"{prev_date}\" ORDER BY updated ASC"
-url_template = "https://jira.example.com/browse/{key}"
+url_template = ""   # derived from url: {url}/browse/{key}
 # Jira project keys treated as issues in other sources' text (besides keys seen in Jira/browser that day).
 projects = []   # personal.yaml: jira.projects
 max_issues = 150
 batch_size = 6
 
 [sources.confluence]
-enabled = true
-transport = "claude"
-url = "https://mcp.example.com/confluence/"
+enabled = false
+access = "api"
+url = ""               # e.g. https://wiki.example.com or https://example.atlassian.net/wiki
+auth = ""
+flavor = ""
+vpn = false
+mcp_url = ""
 claude_server = "confluence"
 
 # confluence_search returns no timestamps, so pages are listed without a time on the timeline.
@@ -250,16 +261,20 @@ context_only = true
 map = { id = ["id"], title = ["title"], ts = ["updated", "created"], url = ["url"], body = ["content.value"] }
 meta = ["space.key", "space.name", "type"]
 
-# Bitbucket MCP has no "my PRs" endpoint: PRs are listed per repo. Repos come from this list,
-# from git.example.com links in the day's events, and from git remotes of AI-session folders
+# Bitbucket has no "my PRs" endpoint: PRs are listed per repo. Repos come from this list, from
+# links to the server in the day's events, and from git remotes of AI-session folders
 # (personal forks are resolved to their origin repo).
 [sources.bitbucket]
-enabled = true
-transport = "claude"
-url = "https://mcp.example.com/bitbucket/"
+enabled = false
+access = "api"
+url = ""               # e.g. https://git.example.com (Server/DC) or https://bitbucket.org (Cloud)
+auth = ""
+flavor = ""            # cloud | server; empty = by host (bitbucket.org = cloud)
+vpn = false
+mcp_url = ""
 claude_server = "bitbucket"
-web_host = "git.example.com"                          # PR links in messages/browser
-remote_hosts_re = "git\\.example\\.com"       # git remotes of local clones
+web_host = ""          # derived from url: PR links in messages/browser
+remote_hosts_re = ""   # derived from url host: git remotes of local clones (override for ssh hosts)
 batch_size = 3
 repos = []   # "PROJECT/repo" — personal.yaml: bitbucket.repos
 max_repos = 12

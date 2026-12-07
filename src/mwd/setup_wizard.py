@@ -90,12 +90,12 @@ def cmd_init(args) -> int:
         "browser": yes("  История Chrome (только рабочие домены)", d["chrome"]),
         "m365": yes("  Teams/Outlook (коннектор Microsoft 365 в claude.ai)", True),
     }
-    corp = yes("  Корпоративные Jira/Confluence/Bitbucket (MCP, нужен VPN)", True)
-    sources.update(jira=corp, confluence=corp, bitbucket=corp)
+    services = ask_services()
+    sources.update({svc: svc in services for svc in SERVICES})
     sources["telegram"] = yes("  Telegram (нужны api_id/api_hash с my.telegram.org)", False)
     sources["discord"] = False
 
-    jira_projects = _list(ask("Ключи ваших Jira-проектов (через запятую, можно пусто)", "")) if corp else []
+    jira_projects = _list(ask("Ключи ваших Jira-проектов (через запятую, можно пусто)", "")) if "jira" in services else []
     telegram: dict[str, Any] = {}
     if sources["telegram"]:
         telegram = {
@@ -111,8 +111,9 @@ def cmd_init(args) -> int:
         "sources": sources,
         "git": {"roots": roots},
         "github": {"search_extra": "", "orgs_in_browser": orgs},
-        "jira": {"projects": jira_projects},
-        "bitbucket": {"repos": []},
+        "jira": {**services.get("jira", {}), "projects": jira_projects},
+        "confluence": services.get("confluence", {}),
+        "bitbucket": {**services.get("bitbucket", {}), "repos": []},
         "teams": {"extra_chats": [], "broadcast_reply_window_h": 3},
         "mail": {"automated_senders": []},
         "telegram": telegram or {"include_groups": [], "include_people": [], "exclude_chats": [],
@@ -125,25 +126,73 @@ def cmd_init(args) -> int:
     PERSONAL.chmod(0o600)
     print(f"\nСохранено: {PERSONAL}")
 
+    env = CONFIG_DIR / ".env"
+    api_vars = [v for svc, e in services.items() if e["access"] == "api" for v in _api_env_vars(svc, e)]
+    if api_vars:
+        _ensure_env(env, api_vars)
+        print(f"Токены API: впишите {', '.join(api_vars)} в {env}")
     if sources["telegram"]:
-        env = CONFIG_DIR / ".env"
-        if not env.exists():
-            env.write_text("MWD_TELEGRAM_API_ID=\nMWD_TELEGRAM_API_HASH=\n")
-            env.chmod(0o600)
+        _ensure_env(env, ["MWD_TELEGRAM_API_ID", "MWD_TELEGRAM_API_HASH"])
         print(f"Telegram: впишите api_id/api_hash в {env}, затем: mwd telegram-login")
 
-    if corp and shutil.which("claude"):
-        offer_corp_mcp()
+    if any(e["access"] == "mcp" for e in services.values()) and shutil.which("claude"):
+        offer_mcp_servers()
     print("\nДальше: mwd doctor  →  mwd run --open")
     return 0
 
 
-def offer_corp_mcp() -> None:
-    """Add the corp MCP servers to Claude Code (user scope) if they're missing."""
+SERVICES = ("jira", "confluence", "bitbucket")
+SERVICE_HINTS = {
+    "jira": ("Jira", "https://jira.example.com или https://example.atlassian.net"),
+    "confluence": ("Confluence", "https://wiki.example.com или https://example.atlassian.net/wiki"),
+    "bitbucket": ("Bitbucket", "https://git.example.com или https://bitbucket.org"),
+}
+
+
+def ask_services() -> dict[str, dict[str, Any]]:
+    """Jira / Confluence / Bitbucket: address, access (REST API or MCP), VPN."""
+    print("\nJira / Confluence / Bitbucket — доступ через REST API (токен) или через MCP-сервер:")
+    out: dict[str, dict[str, Any]] = {}
+    for svc in SERVICES:
+        label, example = SERVICE_HINTS[svc]
+        if not yes(f"  {label}", False):
+            continue
+        entry: dict[str, Any] = {"url": ask(f"    адрес ({example})", "").rstrip("/")}
+        access = ask("    доступ: api — REST API с токеном, mcp — MCP-сервер", "api").strip().lower()
+        entry["access"] = "mcp" if access.startswith("m") else "api"
+        if entry["access"] == "mcp":
+            entry["mcp_url"] = ask("    адрес MCP-сервера (можно пусто, если он уже есть в Claude Code)", "")
+            entry["mcp_server"] = ask("    имя сервера в Claude Code (`claude mcp list`)", svc)
+        entry["vpn"] = yes("    сервер доступен только через VPN?", False)
+        out[svc] = entry
+    return out
+
+
+def _api_env_vars(svc: str, entry: dict[str, Any]) -> list[str]:
+    from .rest_api import auth_mode, env_names
+
+    token, user = env_names(svc, entry)
+    return [token] + ([user] if auth_mode(entry) == "basic" else [])
+
+
+def _ensure_env(env: Path, keys: list[str]) -> None:
+    """Add empty KEY= lines for missing keys; the file stays private (0600)."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    text = env.read_text() if env.exists() else ""
+    have = {line.split("=", 1)[0].strip() for line in text.splitlines() if "=" in line}
+    add = [k for k in keys if k not in have]
+    if add or not env.exists():
+        env.write_text(text + ("" if not text or text.endswith("\n") else "\n") + "".join(f"{k}=\n" for k in add))
+    env.chmod(0o600)
+
+
+def offer_mcp_servers() -> None:
+    """Add MCP servers of `access: mcp` services to Claude Code (user scope) if they're missing."""
     cfg = load_config()
     present = _out(["claude", "mcp", "list"])
-    missing = [(s["claude_server"], s["url"]) for n, s in cfg["sources"].items()
-               if s.get("url") and s.get("claude_server") and f"{s['claude_server']}:" not in present]
+    missing = [(s["claude_server"], s["mcp_url"]) for n, s in cfg["sources"].items()
+               if s.get("enabled") and s.get("access") == "mcp" and s.get("mcp_url") and s.get("claude_server")
+               and f"{s['claude_server']}:" not in present]
     if not missing:
         return
     print("\nВ Claude Code не настроены MCP-серверы: " + ", ".join(m[0] for m in missing))
@@ -155,5 +204,5 @@ def offer_corp_mcp() -> None:
         r = subprocess.run(["claude", "mcp", "add", "--scope", "user", "--transport", "http", name, url],
                            capture_output=True, text=True)
         print(f"  {name}: {'добавлен' if r.returncode == 0 else 'ошибка: ' + (r.stderr or r.stdout).strip()[:200]}")
-    print("Авторизуйтесь в них один раз: запустите `claude`, команда /mcp → сервер → Authenticate (нужен VPN).")
+    print("Авторизуйтесь в них один раз: запустите `claude`, команда /mcp → сервер → Authenticate.")
 

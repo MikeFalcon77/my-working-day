@@ -56,7 +56,7 @@ def workstream_key(e: Event, jira_projects: set[str] | None = None) -> str:
     if e.kind in ("gh_view", "bb_pr_view") and page:
         return str(page).split("#")[0].split("/")[-1]  # "acme/widgets#5853" -> widgets
     keys = [t for t in e.tags if re.fullmatch(r"[A-Z][A-Z0-9]+-\d+", t)]
-    if jira_projects is not None:  # only real Jira projects; ADR-0011, ISO-8601, RFC-2119 are not issues
+    if jira_projects is not None:  # only real Jira projects; ADR-0011, RFC-2119, ISO-8601 are not issues
         keys = [k for k in keys if k.split("-")[0] in jira_projects]
     if keys:
         return keys[0]

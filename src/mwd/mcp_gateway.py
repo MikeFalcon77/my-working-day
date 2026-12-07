@@ -364,7 +364,8 @@ def _retryable(err: str) -> bool:
 
 
 class Gateway:
-    """Picks a transport for a source config; `auto` = direct with claude fallback."""
+    """Picks a transport for a source config: `api` = REST (rest_api.py), `direct` = MCP over HTTP,
+    `claude` = MCP via `claude -p`, `auto` = direct MCP with claude fallback."""
 
     def __init__(self, source_cfg: dict[str, Any], fetcher_cfg: dict[str, Any]):
         self.cfg = source_cfg
@@ -382,9 +383,17 @@ class Gateway:
         )
 
     def _direct(self) -> DirectMCP:
-        return DirectMCP(self.cfg["url"], self.cfg.get("headers"), float(self.cfg.get("timeout_s", 60)))
+        return DirectMCP(self.cfg["mcp_url"], self.cfg.get("headers"), float(self.cfg.get("timeout_s", 60)))
 
     def call_many(self, calls: list[ToolCall], batch_size: int | None = None) -> list[CallOutcome]:
+        if self.mode == "api":
+            from .rest_api import make_api
+
+            self.used = "api"
+            try:
+                return make_api(self.cfg.get("_name", ""), self.cfg, self.fetcher).call_many(calls)
+            except TransportError as e:  # no token, auth or network failure: every call fails the same way
+                return [CallOutcome(c, False, error=str(e)) for c in calls]
         if self.used == "claude" or self.mode == "claude":
             self.used = "claude"
             # Big results (Bitbucket PR lists, chat histories) fill the fetcher's context; keep runs small.

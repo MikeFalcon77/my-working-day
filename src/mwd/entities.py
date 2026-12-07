@@ -15,11 +15,12 @@ from .linking import NUM_RE, REPO_RE
 from .models import JIRA_KEY_RE, Event
 
 GH_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/(pull|issues)/(\d+)")
-BB_URL_RE = re.compile(r"https?://[\w.-]+/projects/([\w.-]+)/repos/([\w.-]+)/pull-requests/(\d+)", re.I)
+BB_URL_RE = re.compile(r"https?://[\w.-]+(?:/[\w.-]+)*?/projects/([\w.-]+)/repos/([\w.-]+)/pull-requests/(\d+)"
+                       r"|https?://bitbucket\.org/([\w.-]+)/([\w.-]+)/pull-requests/(\d+)", re.I)
 JIRA_URL_RE = re.compile(r"/browse/([A-Z][A-Z0-9]+-\d+)")
 MEETING_NOISE_RE = re.compile(r"^(?:(?:re|fw|fwd|отв|пер)\s*:\s*)+", re.I)
 VIEW_PREFIX_RE = re.compile(r"^открыл [^:]{1,30}:\s*")
-PAGE_SUFFIX_RE = re.compile(r"\s+·\s+(?:Pull Request|Issue) #\d+.*$|\s+-\s+(?:Example JIRA|Jira|Bitbucket)$", re.I)
+PAGE_SUFFIX_RE = re.compile(r"\s+·\s+(?:Pull Request|Issue) #\d+.*$|\s+-\s+(?:[\w .]+\s)?(?:Jira|Bitbucket)$", re.I)
 
 
 def clean_title(title: str, key: str = "") -> str:
@@ -142,8 +143,8 @@ def extract_event(e: Event, jira_projects: set[str], sessions_by_label: dict[str
     text = _texts(e)
     for r, kind, num in GH_URL_RE.findall(text):
         _gh(acc, r, int(num), "issue" if kind == "issues" else "pr")
-    for proj, r, num in BB_URL_RE.findall(text):
-        acc.add(f"bb:{proj.lower()}/{r.lower()}#{num}", "bb_pr")
+    for proj, r, num, ws, cr, cnum in BB_URL_RE.findall(text):
+        acc.add(f"bb:{(proj or ws).lower()}/{(r or cr).lower()}#{num or cnum}", "bb_pr")
     keys = set(JIRA_KEY_RE.findall(f"{text} {m.get('branch') or ''}")) | set(JIRA_URL_RE.findall(text))
     for k in sorted(keys):
         if k.split("-")[0] in jira_projects:

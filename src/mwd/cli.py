@@ -225,14 +225,24 @@ def cmd_doctor(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
 
 
 def cmd_probe(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
-    """List tools on MCP sources so tool names/args in config can be verified."""
-    names = args.sources or [n for n, s in cfg["sources"].items() if s.get("url") or s.get("transport") == "claude"]
+    """API sources: who am I on the server. MCP sources: list tools so names/args in config can be verified."""
+    names = args.sources or [n for n, s in cfg["sources"].items()
+                             if s.get("transport") in ("api", "claude", "direct", "auto") and (s.get("enabled") or args.sources)]
     for n in names:
         src = cfg["sources"][n]
         print(f"\n=== {n} ({src.get('transport', 'auto')}) ===")
-        if src.get("url") and src.get("transport") != "claude":
+        if src.get("transport") == "api":
+            from .rest_api import RestError, auth_mode, flavor_of, make_api
+
             try:
-                for t in DirectMCP(src["url"], src.get("headers")).list_tools():
+                me = make_api(n, src, cfg["mcp_fetcher"]).me()
+                print(f"  {src.get('url')} ({flavor_of(src)}, {auth_mode(src)}): вход как {me.get('name')} [{me.get('id')}]")
+            except RestError as e:
+                print(f"  {src.get('url') or '(адрес не задан)'}: {e}")
+            continue
+        if src.get("mcp_url") and src.get("transport") != "claude":
+            try:
+                for t in DirectMCP(src["mcp_url"], src.get("headers")).list_tools():
                     params = ", ".join((t["input_schema"] or {}).get("properties", {}).keys())
                     print(f"  {t['name']}({params})\n      {(t['description'] or '').splitlines()[0][:140] if t['description'] else ''}")
                 continue

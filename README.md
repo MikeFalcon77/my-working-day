@@ -9,7 +9,7 @@
 ссылки на несуществующие события отбрасываются.
 
 Всё работает локально, на вашей машине. Данные уходят только в Claude/Codex для саммари и в
-MCP-серверы, из которых они и собираются.
+серверы (REST API или MCP), из которых они и собираются.
 
 ---
 
@@ -23,7 +23,7 @@ MCP-серверы, из которых они и собираются.
 | [Claude Code](https://claude.com/claude-code) с входом через **claude.ai** | MCP-источники и саммари | `curl -fsSL https://claude.ai/install.sh \| bash`, затем `claude auth login` |
 | Коннектор **Microsoft 365** в claude.ai | Teams, Outlook, календарь | claude.ai → Settings → Connectors → Microsoft 365 → Connect |
 | GitHub CLI | GitHub | `brew install gh` (Linux: пакет `gh` из репозитория GitHub CLI), затем `gh auth login` |
-| Корпоративный VPN | Jira, Confluence, Bitbucket (корпоративные MCP) | — |
+| Доступ к Jira / Confluence / Bitbucket (необязательно) | Задачи, страницы, PR | REST API с токеном **или** MCP-сервер; VPN — только если сервер внутренний. См. [Jira, Confluence, Bitbucket](#jira-confluence-bitbucket) |
 | Codex CLI (необязательно) | Сессии Codex; саммари через Codex | `brew install codex && codex login` |
 | Telegram API (необязательно) | Telegram | см. [Telegram](#telegram) |
 
@@ -55,10 +55,11 @@ mwd init
 часовой пояс системы, папки с репозиториями, установленные инструменты. Результат — файл
 `~/.config/mwd/personal.yaml`. После этого:
 
-- если выбраны корпоративные Jira, Confluence и Bitbucket, предлагает добавить их MCP-серверы в
-  Claude Code. Авторизоваться в них нужно один раз: запустить `claude`, команда `/mcp` → сервер →
-  Authenticate (с включённым VPN);
-- если выбран Telegram, создаёт `~/.config/mwd/.env` для ключей.
+- для Jira, Confluence и Bitbucket спрашивает адрес, способ доступа (`api` или `mcp`) и нужен ли VPN;
+- для `access: api` добавляет в `~/.config/mwd/.env` пустые переменные для токенов (`MWD_JIRA_TOKEN` …);
+- для `access: mcp` предлагает добавить MCP-серверы в Claude Code. Авторизоваться в них нужно один
+  раз: запустить `claude`, команда `/mcp` → сервер → Authenticate;
+- если выбран Telegram, добавляет в `~/.config/mwd/.env` переменные для ключей.
 
 Проверка:
 
@@ -162,7 +163,7 @@ Highlights и lowlights по этим цифрам модель пишет в «
 - Claude Code: установлен, выполнен вход, вход именно через claude.ai;
 - Codex;
 - git;
-- VPN до корпоративных MCP;
+- доступность серверов Jira / Confluence / Bitbucket (и VPN, если он отмечен как нужный);
 - запись в каталог данных.
 
 Потом проверяет **источники**. Статусы: ✅ готово, ⚠️ с оговоркой, ❌ не готово, ⚪ выключено. У
@@ -171,10 +172,10 @@ Highlights и lowlights по этим цифрам модель пишет в «
 ```text
 Окружение:
   ✅ Личные настройки  ~/.config/mwd/personal.yaml
-  ❌ Корп. сеть (VPN)  mcp.example.com — DNS не резолвится
-       → подключить корпоративный VPN (нужен для: bitbucket, confluence, jira)
+  ❌ Доступ к серверам jira.example.com:443 — DNS не резолвится
+       → подключить VPN (нужен для: jira)
 Источники:
-  ❌ Jira              корпоративный MCP недоступен без VPN
+  ❌ Jira              сервер недоступен: DNS не резолвится
   ✅ GitHub            gh: ivanivanov
 ```
 
@@ -188,12 +189,45 @@ Highlights и lowlights по этим цифрам модель пишет в «
 | Файл | Что в нём |
 |---|---|
 | `~/.config/mwd/personal.yaml` | **Личное**: кто вы, какие источники включены, белый список Telegram, чаты Teams, ваши Jira-проекты, Bitbucket-репо, папки с git, язык отчёта. Шаблон со всеми ключами — [src/mwd/personal.example.yaml](src/mwd/personal.example.yaml) |
-| `~/.config/mwd/.env` | Секреты (сейчас только Telegram API) |
-| [src/mwd/default_config.toml](src/mwd/default_config.toml) | Технические настройки по умолчанию, без личных данных: адреса корпоративных MCP, правила классификации, лимиты |
+| `~/.config/mwd/.env` | Секреты: токены Jira / Confluence / Bitbucket, ключи Telegram API ([пример](.env.example)) |
+| [src/mwd/default_config.toml](src/mwd/default_config.toml) | Технические настройки по умолчанию, без личных данных и без адресов серверов: правила классификации, лимиты |
 | `~/.config/mwd/config.toml` | Технические переопределения при необходимости ([пример](config.example.toml)) |
 
 Порядок применения: `default_config.toml` < `config.toml` < `personal.yaml`. Можно указать файлы
 явно: `mwd --personal path.yaml --config path.toml run`.
+
+### Jira, Confluence, Bitbucket
+
+У каждого сервиса свой блок в `personal.yaml`: адрес, способ доступа и нужен ли VPN.
+
+```yaml
+jira:
+  url: https://jira.example.com     # или https://example.atlassian.net
+  access: api                       # api — REST API с токеном; mcp — через MCP-сервер
+  vpn: false                        # true — сервер доступен только через VPN
+  projects: [PROJ]
+bitbucket:
+  url: https://bitbucket.org        # Server/DC: https://git.example.com
+  access: api
+```
+
+- **`access: api`** — прямой REST API, без LLM. Поддерживаются Jira Cloud и Server/Data Center,
+  Confluence Cloud и Server/Data Center, Bitbucket Server/Data Center и Bitbucket Cloud. Токен
+  хранится в `~/.config/mwd/.env`, а не в `personal.yaml`:
+  - Server/Data Center — personal access token: `MWD_JIRA_TOKEN=…` (авторизация `bearer`);
+  - Cloud (`*.atlassian.net`, `bitbucket.org`) — e-mail и API token: `MWD_JIRA_USER=…`,
+    `MWD_JIRA_TOKEN=…` (авторизация `basic`).
+
+  Тип сервера и авторизации определяются по адресу; при необходимости их можно задать явно:
+  `flavor: cloud|server`, `auth: basic|bearer`. Проверка: `mwd probe jira` покажет, под кем выполнен вход.
+- **`access: mcp`** — когда прямого API нет, а есть MCP-сервер с инструментами в стиле mcp-atlassian
+  (`jira_search`, `jira_get_issue`, `confluence_search`, `list_pull_requests` …). Адрес — `mcp_url`,
+  имя в Claude Code — `mcp_server`. Вызовы идут через Claude Code, где живёт OAuth сервера.
+- **`vpn: true`** влияет только на подсказки `mwd doctor`: если сервер недоступен, он предложит
+  включить VPN.
+
+Правила для истории браузера (какие страницы Jira, Confluence и Bitbucket считать рабочими)
+строятся из этих адресов автоматически.
 
 ---
 
@@ -206,9 +240,9 @@ Highlights и lowlights по этим цифрам модель пишет в «
 | Git | `git log --all --reflog --no-merges` по папкам из `git.roots` | Коммиты, автор которых я (по дате автора) |
 | GitHub | `gh api` | PR, ревью, комментарии, issues (все 3 страницы событий) |
 | Teams / Outlook | MCP Microsoft 365 (через `claude -p`) | Мои сообщения, встречи с подтверждённым присутствием, отправленная почта |
-| Jira | Корпоративный MCP | Только мои изменения (changelog) и мои комментарии |
-| Confluence | Корпоративный MCP | Контекст; просмотры — из браузера |
-| Bitbucket | Корпоративный MCP | Мои действия в PR (approve, comment, merge, push) |
+| Jira | REST API или MCP | Только мои изменения (changelog) и мои комментарии |
+| Confluence | REST API или MCP | Контекст; просмотры — из браузера |
+| Bitbucket | REST API или MCP | Мои действия в PR (approve, comment, merge, push) |
 | Браузер | История Chrome, только рабочие домены | Какие задачи, страницы и PR я открывал, и примерно сколько времени |
 | Telegram | Telethon, белый список чатов | Мои сообщения в разрешённых чатах |
 
@@ -273,8 +307,10 @@ Highlights и lowlights по этим цифрам модель пишет в «
 - Bitbucket видит только найденные репозитории: из `bitbucket.repos`, из ссылок в событиях дня и из
   папок сессий.
 - Сбор Microsoft 365 занимает 1–2 минуты (окна поиска, история чатов, лимиты Graph).
-- Авторизация корпоративных MCP в Claude Code со временем истекает. `mwd doctor` покажет
+- Авторизация MCP-серверов в Claude Code со временем истекает. `mwd doctor` покажет
   «требует авторизации»: запустите `claude`, команда `/mcp` → сервер → Authenticate.
+  Токены REST API тоже могут истечь: `mwd doctor` покажет «неверный или просроченный токен».
+- Bitbucket Cloud не отличает в истории PR push от прочих правок: они видны как «updated».
 - Граница рабочего дня задаётся в `me.day_starts_at`. Например, при `05:00` работа до 5 утра
   относится к предыдущему дню. Обычный режим работы задаётся в `me.usual_hours`, и выводы
   отмечают только отклонения от него.
@@ -292,5 +328,5 @@ uv build                       # dist/*.whl и *.tar.gz
 ```
 
 Структура: `src/mwd/collectors/` — по одному коллектору на источник; `mcp_gateway.py` — выполнение
-фиксированных MCP-вызовов; `stats.py` — метрики; `linking.py` — связь действий с AI-сессиями;
+фиксированных MCP-вызовов; `rest_api.py` — те же вызовы через REST API Jira, Confluence и Bitbucket; `stats.py` — метрики; `linking.py` — связь действий с AI-сессиями;
 `summarize.py` — вход и выход модели; `report/` — HTML.

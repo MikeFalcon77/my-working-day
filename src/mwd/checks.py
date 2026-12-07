@@ -21,7 +21,7 @@ from .stats import SOURCE_LABELS
 from .timeutil import Day
 
 OK, WARN, FAIL, OFF = "ok", "warn", "fail", "off"
-ENV_KEYS = {"cfg", "personal", "identity", "data", "claude", "codex-cli", "gitbin", "vpn"}
+ENV_KEYS = {"cfg", "personal", "identity", "data", "claude", "codex-cli", "gitbin", "net"}
 ICON = {OK: "✅", WARN: "⚠️ ", FAIL: "❌", OFF: "⚪"}
 COLOR = {OK: "\033[32m", WARN: "\033[33m", FAIL: "\033[31m", OFF: "\033[90m"}
 
@@ -33,7 +33,7 @@ TELEGRAM_HOWTO = "\n".join([
     "5) в personal.yaml: sources.telegram: true и белый список чатов (telegram.include_groups …)",
 ])
 MCP_SERVER_FIX = {
-    "failed": "сервер недоступен — проверьте VPN; затем `claude mcp list`",
+    "failed": "сервер недоступен — проверьте сеть (и VPN, если сервер внутренний); затем `claude mcp list`",
     "auth": "нужна авторизация: запустите `claude`, команда /mcp → {server} → Authenticate",
     "missing": "сервер не настроен в Claude Code: `claude mcp add --transport http {server} <url>`",
 }
@@ -72,14 +72,29 @@ def _claude_auth() -> dict[str, Any] | None:
         return {"loggedIn": False}
 
 
-def corp_hosts(cfg: dict[str, Any], names: list[str]) -> dict[str, tuple[str, int]]:
+def service_hosts(cfg: dict[str, Any], names: list[str]) -> dict[str, tuple[str, int]]:
+    """Servers that enabled sources talk to: REST base (access = api) or MCP endpoint (access = mcp)."""
     hosts = {}
     for n in names:
         s = cfg["sources"].get(n, {})
-        if s.get("enabled") and s.get("url"):
-            u = urlparse(s["url"])
-            hosts[n] = (u.hostname or "", u.port or 443)
+        if not s.get("enabled"):
+            continue
+        if s.get("transport") == "api" and s.get("url"):
+            u = urlparse(_api_base(n, s))
+        elif s.get("mcp_url") and s.get("transport") in ("direct", "auto", "claude"):
+            u = urlparse(s["mcp_url"])
+        else:
+            continue
+        hosts[n] = (u.hostname or "", u.port or (80 if u.scheme == "http" else 443))
     return hosts
+
+
+def _api_base(name: str, s: dict[str, Any]) -> str:
+    from .rest_api import flavor_of
+
+    if name == "bitbucket" and flavor_of(s) == "cloud":
+        return s.get("api_url") or "https://api.bitbucket.org/2.0"
+    return s["url"]
 
 
 def _reachable(host: str, port: int, timeout: float = 4.0) -> str | None:
@@ -95,11 +110,11 @@ def _reachable(host: str, port: int, timeout: float = 4.0) -> str | None:
         return f"нет соединения ({type(e).__name__})"
 
 
-def run_prereqs(cfg: dict[str, Any], names: list[str], backend: str) -> tuple[list[Check], bool]:
-    """Environment checks that every source depends on. Returns (checks, vpn_ok)."""
+def run_prereqs(cfg: dict[str, Any], names: list[str], backend: str) -> tuple[list[Check], dict[str, str]]:
+    """Environment checks that every source depends on. Returns (checks, unreachable source -> reason)."""
     srcs = cfg["sources"]
     enabled = [n for n in names if srcs.get(n, {}).get("enabled")]
-    uses_claude = backend == "claude" or any(srcs[n].get("transport") in ("claude", "auto") for n in enabled if "transport" in srcs[n])
+    uses_claude = backend == "claude" or any(srcs[n].get("transport") in ("claude", "auto") for n in enabled)
     out: list[Check] = []
     files = cfg.get("_config_files") or []
     out.append(Check("cfg", "Тех. конфиг", OK, ", ".join(files) if files else "встроенный (переопределений нет)"))
@@ -143,16 +158,23 @@ def run_prereqs(cfg: dict[str, Any], names: list[str], backend: str) -> tuple[li
                          None if code == 0 else "brew install codex && codex login"))
     if "git" in enabled and not shutil.which("git"):
         out.append(Check("gitbin", "git", FAIL, "git не найден", "xcode-select --install"))
-    hosts = corp_hosts(cfg, enabled)
-    vpn_ok = True
+    hosts = service_hosts(cfg, enabled)
+    unreachable: dict[str, str] = {}
     if hosts:
-        uniq = sorted(set(hosts.values()))
-        problems = {f"{h}:{p}": r for h, p in uniq if (r := _reachable(h, p))}
-        vpn_ok = not problems
-        out.append(Check("vpn", "Корп. сеть (VPN)", OK if vpn_ok else FAIL,
-                         "серверы доступны" if vpn_ok else "; ".join(f"{k} — {v}" for k, v in problems.items()),
-                         None if vpn_ok else f"подключить корпоративный VPN (нужен для: {', '.join(sorted(hosts))})"))
-    return out, vpn_ok
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            reasons = dict(zip(sorted(set(hosts.values())), pool.map(lambda hp: _reachable(*hp), sorted(set(hosts.values())))))
+        problems = {f"{h}:{p}": r for (h, p), r in reasons.items() if r}
+        unreachable = {n: reasons[hp] for n, hp in hosts.items() if reasons[hp]}
+        vpn_needed = sorted(n for n in unreachable if srcs[n].get("vpn"))
+        fix = None
+        if vpn_needed:
+            fix = f"подключить VPN (нужен для: {', '.join(vpn_needed)})"
+        elif problems:
+            fix = "проверить адрес сервера (<сервис>.url / mcp_url в personal.yaml) и доступ в сеть"
+        out.append(Check("net", "Доступ к серверам", FAIL if problems else OK,
+                         "; ".join(f"{k} — {v}" for k, v in problems.items()) if problems
+                         else ", ".join(sorted({h for h, _ in hosts.values()})), fix))
+    return out, unreachable
 
 
 def mcp_statuses() -> dict[str, str]:
@@ -167,13 +189,42 @@ def mcp_statuses() -> dict[str, str]:
     return status
 
 
-def _mcp_check(key: str, src: dict[str, Any], mcp: dict[str, str], vpn_ok: bool = True) -> Check:
+def _unreachable_check(key: str, src: dict[str, Any], reason: str) -> Check:
+    label = SOURCE_LABELS.get(key, key)
+    fix = "подключить VPN" if src.get("vpn") else "проверить адрес и сеть"
+    return Check(key, label, FAIL, f"сервер недоступен: {reason}", fix)
+
+
+def _api_check(key: str, src: dict[str, Any]) -> Check:
+    """access = api: address set, token present, token accepted (one cheap `who am I` request)."""
+    from .rest_api import RestError, auth_mode, env_names, flavor_of, make_api
+
+    label = SOURCE_LABELS.get(key, key)
+    if not src.get("url"):
+        return Check(key, label, FAIL, "не задан адрес сервера", f"указать {key}.url в personal.yaml (или mwd init --force)")
+    token_env, user_env = env_names(key, src)
+    need = [token_env] + ([user_env] if auth_mode(src) == "basic" else [])
+    kind = f"{flavor_of(src)}, {auth_mode(src)}"
+    missing = [v for v in need if not os.environ.get(v)]
+    if missing:
+        return Check(key, label, FAIL, f"API ({kind}): нет {', '.join(missing)}",
+                     f"вписать в ~/.config/mwd/.env: {'  '.join(v + '=…' for v in missing)}")
+    try:
+        me = make_api(key, {**src, "timeout_s": 15}, {"retries": 0}).me()
+    except RestError as e:
+        fix = "обновить токен в ~/.config/mwd/.env" if e.status in (401, 403) else (
+            "подключить VPN" if src.get("vpn") else "проверить адрес и сеть")
+        return Check(key, label, FAIL, f"API ({kind}): {str(e)[:160]}", fix)
+    return Check(key, label, OK, f"API {src['url']} ({kind}), вход: {me.get('name') or me.get('id')}")
+
+
+def _mcp_check(key: str, src: dict[str, Any], mcp: dict[str, str]) -> Check:
     label = SOURCE_LABELS.get(key, key)
     server = src.get("claude_server", "")
-    if src.get("url") and not vpn_ok:
-        return Check(key, label, FAIL, "корпоративный MCP недоступен без VPN", "подключить корпоративный VPN")
+    if key != "m365" and not src.get("mcp_url") and src.get("transport") != "claude":
+        return Check(key, label, FAIL, "access: mcp, но не задан mcp_url", f"указать {key}.mcp_url в personal.yaml")
     if src.get("transport", "auto") == "direct":
-        return Check(key, label, WARN, f"direct → {src.get('url')}", "проверка direct-транспорта при запуске")
+        return Check(key, label, WARN, f"direct → {src.get('mcp_url')}", "проверка direct-транспорта при запуске")
     st = mcp.get(server)
     if st == "ok":
         return Check(key, label, OK, f"MCP «{server}» подключён")
@@ -275,11 +326,13 @@ def _llm_check(cfg: dict[str, Any], backend: str) -> Check:
 
 
 def run_checks(day: Day, cfg: dict[str, Any], names: list[str], backend: str) -> list[Check]:
-    prereqs, vpn_ok = run_prereqs(cfg, names, backend)
-    return prereqs + source_checks(day, cfg, names, backend, vpn_ok)
+    prereqs, unreachable = run_prereqs(cfg, names, backend)
+    return prereqs + source_checks(day, cfg, names, backend, unreachable)
 
 
-def source_checks(day: Day, cfg: dict[str, Any], names: list[str], backend: str, vpn_ok: bool) -> list[Check]:
+def source_checks(day: Day, cfg: dict[str, Any], names: list[str], backend: str,
+                  unreachable: dict[str, str] | None = None) -> list[Check]:
+    unreachable = unreachable or {}
     srcs = cfg["sources"]
     need_mcp = any(srcs.get(n, {}).get("enabled") and srcs[n].get("transport") in ("claude", "auto")
                    for n in names if n in ("m365", "jira", "confluence", "bitbucket"))
@@ -319,8 +372,12 @@ def source_checks(day: Day, cfg: dict[str, Any], names: list[str], backend: str,
                                         f"Chrome: {len(hist)} профил., активных за день: {', '.join(fresh) or 'нет'}"))
             elif n == "github":
                 checks.append(f_gh.result())  # type: ignore[union-attr]
+            elif n in unreachable:
+                checks.append(_unreachable_check(n, s, unreachable[n]))
+            elif n in ("jira", "confluence", "bitbucket") and s.get("transport") == "api":
+                checks.append(_api_check(n, s))
             elif n in ("m365", "jira", "confluence", "bitbucket"):
-                checks.append(_mcp_check(n, s, mcp, vpn_ok))
+                checks.append(_mcp_check(n, s, mcp))
         checks.append(f_llm.result())
     return checks
 

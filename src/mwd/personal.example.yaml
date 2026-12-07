@@ -25,7 +25,7 @@ sources:                                  # true — включён, false — �
   github: true
   browser: true
   m365: true
-  jira: true
+  jira: true                              # адреса и способ доступа — в блоках jira/confluence/bitbucket ниже
   confluence: true
   bitbucket: true
   telegram: false
@@ -38,11 +38,33 @@ github:
   search_extra: ""                        # доп. квалификаторы поиска, напр. "org:myorg"
   orgs_in_browser: [myorg]                # чьи PR/issues считаются рабочими в истории браузера
 
+# Jira / Confluence / Bitbucket. Доступ:
+#   access: api — прямой REST API. Токен — в ~/.config/mwd/.env (не здесь!):
+#                 MWD_JIRA_TOKEN / MWD_CONFLUENCE_TOKEN / MWD_BITBUCKET_TOKEN, а для auth: basic ещё
+#                 MWD_JIRA_USER / … (e-mail или логин). Cloud: e-mail + API token; Server/DC: personal access token.
+#   access: mcp — через MCP-сервер (инструменты в стиле mcp-atlassian), вызовы идут через Claude Code.
+# auth и flavor можно не указывать: *.atlassian.net и bitbucket.org — cloud/basic, остальное — server/bearer.
+# vpn: true — сервер доступен только через VPN (mwd doctor подскажет включить VPN).
 jira:
+  url: https://jira.example.com           # или https://example.atlassian.net
+  access: api                             # api | mcp
+  # auth: bearer                          # bearer | basic
+  vpn: false
+  # mcp_url: https://mcp.example.com/jira/   # только для access: mcp
+  # mcp_server: jira                         # имя сервера в `claude mcp list`
   projects: [PROJ]                        # ключи проектов Jira (чтобы ADR-0011 и т.п. не путались с задачами)
 
+confluence:
+  url: https://wiki.example.com           # Cloud: https://example.atlassian.net/wiki
+  access: api
+  vpn: false
+
 bitbucket:
-  repos: []                               # "PROJECT/repo", которые сканировать всегда
+  url: https://git.example.com            # Server/DC; Cloud: https://bitbucket.org
+  access: api
+  vpn: false
+  repos: []                               # "PROJECT/repo" (Cloud: "workspace/repo"), которые сканировать всегда
+  # remote_hosts_re: 'git\.example\.com|ssh\.example\.com'   # хосты git remote, если отличаются от url
 
 teams:
   extra_chats: []                         # чаты, которые поиск не видит: id или ссылка «Copy link»

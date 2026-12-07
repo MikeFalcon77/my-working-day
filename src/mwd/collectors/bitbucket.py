@@ -1,6 +1,7 @@
-"""Bitbucket Server (host from config: sources.bitbucket.web_host) via the corp MCP server.
+"""Bitbucket (Server/DC or Cloud; host from config: sources.bitbucket.web_host) via its REST API
+or an MCP server. Cloud answers are translated to the Server shape by rest_api.BitbucketCloudAPI.
 
-The MCP exposes only per-repo endpoints, so this collector works in deterministic rounds:
+Bitbucket exposes only per-repo PR endpoints, so this collector works in deterministic rounds:
   0. resolve repos: config list ∪ <web_host> links in today's events ∪ git remotes of
      today's AI-session folders; personal forks are resolved to their origin (get_repository);
   1. list_pull_requests per repo (+ get_pull_request for PR links seen in today's events);
@@ -20,7 +21,10 @@ from ..mcp_gateway import Gateway, ToolCall
 from ..models import Event, SourceResult, clip, stable_id
 from ..timeutil import Day, parse_ts, to_local_iso
 
-def web_re(host: str) -> re.Pattern[str]:
+def web_re(host: str, cloud: bool = False) -> re.Pattern[str]:
+    """Groups: project, user (fork owner), repo slug, PR number. Cloud: workspace/repo."""
+    if cloud:  # only PR links: bitbucket.org/<x>/<y> is also account pages, settings, ...
+        return re.compile(re.escape(host) + r"/([A-Za-z0-9_.-]+)()/([A-Za-z0-9_.-]+)/pull-requests/(\d+)")
     return re.compile(
         re.escape(host) + r"/(?:projects/([A-Za-z0-9_.-]+)|users/([A-Za-z0-9_.-]+))/repos/([A-Za-z0-9_.-]+)"
         r"(?:/pull-requests/(\d+))?"
@@ -28,7 +32,8 @@ def web_re(host: str) -> re.Pattern[str]:
 
 
 def remote_re(ssh_hosts: str) -> re.Pattern[str]:
-    return re.compile(r"(?:" + ssh_hosts + r")(?::\d+)?/(?:scm/)?(~?[A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+    """https://host[:port]/scm/P/r.git, ssh://git@host:7999/p/r.git and scp-style git@host:ws/r.git."""
+    return re.compile(r"(?:" + ssh_hosts + r")(?::\d+/|[:/])(?:scm/)?(~?[A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 
 ACTION_KIND = {
     "OPENED": ("bb_pr_opened", "opened"),
@@ -44,8 +49,9 @@ ACTION_KIND = {
 }
 
 
-def _repo_key(project: str, slug: str) -> str:
-    return f"{project.upper()}/{slug}"
+def _repo_key(project: str, slug: str, cloud: bool = False) -> str:
+    """Server project keys are case-insensitive (normalised upper); Cloud workspaces are lower-case slugs."""
+    return f"{project.lower() if cloud else project.upper()}/{slug}"
 
 
 def discover(day: Day, src: dict[str, Any], context: list[Event]) -> tuple[list[str], set[tuple[str, int]], list[str]]:
@@ -54,12 +60,13 @@ def discover(day: Day, src: dict[str, Any], context: list[Event]) -> tuple[list[
     prs: set[tuple[str, int]] = set()
     notes: list[str] = []
     host = src.get("web_host") or ""
-    WEB_RE = web_re(host) if host else None
+    cloud = src.get("flavor") == "cloud"
+    WEB_RE = web_re(host, cloud) if host else None
     REMOTE_RE = remote_re(src.get("remote_hosts_re") or re.escape(host)) if host else None
     for e in context:
         blob = " ".join([e.title, e.body, e.url or "", json.dumps(e.meta, ensure_ascii=False, default=str)])
         for proj, user, slug, pr in (WEB_RE.findall(blob) if WEB_RE else []):
-            key = _repo_key(proj or f"~{user}", slug)
+            key = _repo_key(proj or f"~{user}", slug, cloud)
             counts[key] += 1
             if pr:
                 prs.add((key, int(pr)))
@@ -72,8 +79,8 @@ def discover(day: Day, src: dict[str, Any], context: list[Event]) -> tuple[list[
             continue
         m = REMOTE_RE.search(url) if REMOTE_RE else None
         if m:
-            counts[_repo_key(m.group(1), m.group(2))] += 3
-    configured = [_repo_key(*r.split("/", 1)) for r in src.get("repos", []) if "/" in r]
+            counts[_repo_key(m.group(1), m.group(2), cloud)] += 3
+    configured = [_repo_key(*r.split("/", 1), cloud) for r in src.get("repos", []) if "/" in r]
     ordered = configured + [k for k, _ in counts.most_common() if k not in configured]
     cap = int(src.get("max_repos", 12))
     if len(ordered) > cap:
@@ -112,7 +119,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
         for r, out in zip(forks, outs):
             origin = (_result(out.payloads) or {}).get("origin") if out.ok else None
             if origin:
-                up = _repo_key(origin["project"]["key"], origin["slug"])
+                up = _repo_key(origin["project"]["key"], origin["slug"], src.get("flavor") == "cloud")
                 repos = [up if x == r else x for x in repos]
             elif not out.ok:
                 res.warnings.append(f"get_repository {r}: {out.error}")
