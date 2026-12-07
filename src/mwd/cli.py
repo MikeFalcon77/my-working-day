@@ -52,7 +52,7 @@ def collect_all(day: Day, cfg: dict[str, Any], names: list[str], cache: Cache, f
             # A failed re-collect (VPN down, server outage) must not wipe a day that was collected fine.
             log(f"  {n:<12} error   → kept cached result ({len(good.events)} events): "
                 + (r.warnings[-1].splitlines()[0][:100] if r.warnings else ""))
-            good.warnings.append(f"повторный сбор не удался, оставлены данные из кэша: {(r.warnings or ['?'])[-1][:200]}")
+            good.warnings.append(f"re-collect failed, kept the cached data: {(r.warnings or ['?'])[-1][:200]}")
             good.from_cache = True
             return good
         log(f"  {n:<12} {r.status:<8}{len(r.events):>4} events  {r.duration_s:5.1f}s"
@@ -86,26 +86,26 @@ def confirm_partial(checks, names: list[str], cfg: dict[str, Any], args: argpars
     broken = [c.label for c in src_checks if c.status == "fail"]
     llm = next((c for c in checks if c.key == "llm"), None)
     if llm and llm.status == "fail":
-        broken.append("саммари (LLM)")
+        broken.append("Summary (LLM)")
     if not ready:
-        log("Ни один источник не готов — собирать нечего. Исправьте пункты выше и запустите снова.")
+        log("No source is ready — nothing to collect. Fix the items above and run again.")
         return False
     if not broken:
         return True
-    question = f"Не готовы: {', '.join(broken)}. Продолжить на {len(ready)} готовых ({', '.join(ready)})? [Y/n] "
+    question = f"Not ready: {', '.join(broken)}. Continue with {len(ready)} ready sources ({', '.join(ready)})? [Y/n] "
     if args.yes:
         log(question + "y (--yes)")
         return True
     if not sys.stdin.isatty():
-        log(f"Не готовы: {', '.join(broken)}. Неинтерактивный запуск: добавьте --yes, чтобы продолжить без них.")
+        log(f"Not ready: {', '.join(broken)}. Not an interactive run: add --yes to continue without them.")
         return False
     try:
         answer = input(question).strip().lower()
     except EOFError:
         answer = "n"
-    if answer in ("", "y", "yes", "д", "да"):
+    if answer in ("", "y", "yes"):
         return True
-    log("Остановлено.")
+    log("Stopped.")
     return False
 
 
@@ -123,7 +123,7 @@ def cmd_run(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         lock.seek(0)
-        log(f"Сбор за {day.iso} уже идёт в другом процессе (pid {lock.read().strip() or '?'}). Дождитесь его окончания.")
+        log(f"Collection for {day.iso} is already running in another process (pid {lock.read().strip() or '?'}). Wait for it to finish.")
         return 4
     lock.seek(0)
     lock.truncate()
@@ -138,19 +138,19 @@ def cmd_run(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
         print_checklist(checks)
         by_key = {c.key: c for c in checks}
         if by_key.get("identity") and by_key["identity"].status == FAIL:
-            log("Остановлено: не заполнена идентичность (см. выше).")
+            log("Stopped: identity is not filled in (see above).")
             return 2
         claude_fail = by_key.get("claude") and by_key["claude"].status == FAIL
         for c in checks:
             if c.fix:
                 hints[c.key] = c.fix
             if claude_fail and c.key in COLLECTORS and cfg["sources"].get(c.key, {}).get("transport") in ("claude", "auto"):
-                skip[c.key] = [f"не готов: Claude Code CLI — {by_key['claude'].detail}", f"→ {by_key['claude'].fix}"]
+                skip[c.key] = [f"not ready: Claude Code CLI — {by_key['claude'].detail}", f"→ {by_key['claude'].fix}"]
                 continue
             if c.status == FAIL and c.key in COLLECTORS:
-                skip[c.key] = [f"не готов: {c.detail}"] + ([f"→ {c.fix}"] if c.fix else [])
+                skip[c.key] = [f"not ready: {c.detail}"] + ([f"→ {c.fix}"] if c.fix else [])
             if c.key == "llm" and (c.status == FAIL or (claude_fail and backend == "claude")):
-                log("  LLM недоступен — отчёт будет без саммари")
+                log("  LLM not available — the report will have no summary")
                 backend = "none"
         if not confirm_partial(checks, names, cfg, args):
             return 3
@@ -236,9 +236,9 @@ def cmd_probe(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
 
             try:
                 me = make_api(n, src, cfg["mcp_fetcher"]).me()
-                print(f"  {src.get('url')} ({flavor_of(src)}, {auth_mode(src)}): вход как {me.get('name')} [{me.get('id')}]")
+                print(f"  {src.get('url')} ({flavor_of(src)}, {auth_mode(src)}): signed in as {me.get('name')} [{me.get('id')}]")
             except RestError as e:
-                print(f"  {src.get('url') or '(адрес не задан)'}: {e}")
+                print(f"  {src.get('url') or '(no address set)'}: {e}")
             continue
         if src.get("mcp_url") and src.get("transport") != "claude":
             try:
@@ -276,7 +276,7 @@ def cmd_telegram_chats(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
     rows = preview(cfg["sources"]["telegram"], args.days)
     for ok, kind, title, reason in rows:
         print(f"  {'✅' if ok else '·'} {kind:<5} {title[:40]:<40} {reason}")
-    print(f"  включено {sum(r[0] for r in rows)} из {len(rows)} чатов с активностью за {args.days} дн.")
+    print(f"  included {sum(r[0] for r in rows)} of {len(rows)} chats with activity in the last {args.days} day(s)")
     return 0
 
 
@@ -320,12 +320,12 @@ def cmd_db(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
             rows = import_all(store, Path(cfg["output"]["data_dir"]), cfg["identity"].get("day_starts_at", "00:00"),
                               cfg["sources"].get("jira", {}).get("projects", []))
             for d, n_ev, n_links in rows:
-                print(f"  {d}  {n_ev:>5} событий  " + (f"{n_links:>5} связей" if isinstance(n_links, int)
-                                                       else f"ОШИБКА: {n_links}"))
+                print(f"  {d}  {n_ev:>5} events  " + (f"{n_links:>5} links" if isinstance(n_links, int)
+                                                       else f"ERROR: {n_links}"))
     info = store.info()
-    print(f"База: {info['path']}\nДни: {info['days']} ({info['first']} — {info['last']})\n"
-          f"События: {info['events']} (моих действий: {info['my_events']})\n"
-          "Сущности: " + ", ".join(f"{k} {v}" for k, v in info["entities"].items()))
+    print(f"Database: {info['path']}\nDays: {info['days']} ({info['first']} — {info['last']})\n"
+          f"Events: {info['events']} (my actions: {info['my_events']})\n"
+          "Entities: " + ", ".join(f"{k} {v}" for k, v in info["entities"].items()))
     store.close()
     return 0
 
@@ -340,7 +340,7 @@ def cmd_period(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
     if args.cmd == "period":
         a, b = Day.parse(args.date_from, day_start).date, Day.parse(args.date_to, day_start).date
         if a > b:
-            log(f"--from {a} позже --to {b}")
+            log(f"--from {a} is after --to {b}")
             return 2
         period = range_of(a, b)
     else:
@@ -350,9 +350,9 @@ def cmd_period(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
     today = Day.parse("today", day_start).date
     p = build_period(store, period, cfg, today=today)
     store.close()
-    log(f"mwd {args.cmd}: {p['label']} — данные за {p['days_with_data']} дн., работал {p['worked_days']} дн.")
+    log(f"mwd {args.cmd}: {p['label']} — data for {p['days_with_data']} day(s), worked {p['worked_days']} day(s)")
     if not p["days_with_data"]:
-        log("Нет собранных дней в этом периоде: сначала `mwd run --date YYYY-MM-DD` за нужные дни.")
+        log("No collected days in this period: first run `mwd run --date YYYY-MM-DD` for the days you need.")
 
     summary = None
     cache = Path(cfg["output"]["data_dir"]).expanduser() / "periods" / f"{period.id}.json"

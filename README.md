@@ -1,67 +1,67 @@
-# mwd — «мой рабочий день»
+# mwd — "my working day"
 
-`mwd` собирает за выбранный день то, что вы делали: встречи, переписку, коммиты, PR, задачи Jira,
-сессии AI-агентов. Результат — интерактивный HTML-отчёт: что сделано, что в процессе, куда ушло время
-и какие выводы из этого следуют.
+`mwd` collects what you did on a chosen day: meetings, chats and mail, commits, PRs, Jira issues,
+AI agent sessions. The result is an interactive HTML report: what is done, what is in progress, where
+the time went, and what conclusions follow from it.
 
-**Принцип: сбор и все цифры детерминированные.** Модель (Claude Sonnet или Codex) только пишет
-текст саммари поверх уже посчитанных данных. Каждый пункт саммари ссылается на реальные события;
-ссылки на несуществующие события отбрасываются.
+**Principle: collection and all numbers are deterministic.** The model (Claude Sonnet or Codex) only writes
+the summary text on top of data that is already counted. Every item in the summary links to real events;
+links to events that do not exist are dropped.
 
-Всё работает локально, на вашей машине. Данные уходят только в Claude/Codex для саммари и в
-серверы (REST API или MCP), из которых они и собираются.
+Everything runs locally, on your machine. Data goes only to Claude/Codex for the summary, and to the
+servers (REST API or MCP) it is collected from.
 
 ---
 
-## Установка
+## Installation
 
-### Что нужно заранее
+### Before you start
 
-| Что | Зачем | Как |
+| What | Why | How |
 |---|---|---|
-| macOS или Linux | Путь к истории Chrome определяется автоматически (на Linux — `~/.config/google-chrome` или `chromium`) | — |
-| [Claude Code](https://claude.com/claude-code) с входом через **claude.ai** | MCP-источники и саммари | `curl -fsSL https://claude.ai/install.sh \| bash`, затем `claude auth login` |
-| Коннектор **Microsoft 365** в claude.ai | Teams, Outlook, календарь | claude.ai → Settings → Connectors → Microsoft 365 → Connect |
-| GitHub CLI | GitHub | `brew install gh` (Linux: пакет `gh` из репозитория GitHub CLI), затем `gh auth login` |
-| Доступ к Jira / Confluence / Bitbucket (необязательно) | Задачи, страницы, PR | REST API с токеном **или** MCP-сервер; VPN — только если сервер внутренний. См. [Jira, Confluence, Bitbucket](#jira-confluence-bitbucket) |
-| Codex CLI (необязательно) | Сессии Codex; саммари через Codex | `brew install codex && codex login` |
-| Telegram API (необязательно) | Telegram | см. [Telegram](#telegram) |
+| macOS or Linux | The path to Chrome history is found automatically (on Linux: `~/.config/google-chrome` or `chromium`) | — |
+| [Claude Code](https://claude.com/claude-code) signed in with **claude.ai** | MCP sources and the summary | `curl -fsSL https://claude.ai/install.sh \| bash`, then `claude auth login` |
+| **Microsoft 365** connector in claude.ai | Teams, Outlook, calendar | claude.ai → Settings → Connectors → Microsoft 365 → Connect |
+| GitHub CLI | GitHub | `brew install gh` (Linux: the `gh` package from the GitHub CLI repository), then `gh auth login` |
+| Access to Jira / Confluence / Bitbucket (optional) | Issues, pages, PRs | REST API with a token **or** an MCP server; VPN only if the server is internal. See [Jira, Confluence, Bitbucket](#jira-confluence-bitbucket) |
+| Codex CLI (optional) | Codex sessions; summary through Codex | `brew install codex && codex login` |
+| Telegram API (optional) | Telegram | see [Telegram](#telegram) |
 
-### Установка из архива
+### Install from the archive
 
 ```bash
 unzip mwd-0.3.0.zip && cd mwd-0.3.0
 ./install.sh
 ```
 
-`install.sh` делает следующее:
-1. ставит [uv](https://docs.astral.sh/uv/), если его нет (спросит);
-2. устанавливает `mwd` как отдельную утилиту (`~/.local/bin/mwd`, собственный Python 3.12);
-3. запускает `mwd init` — первичную настройку.
+`install.sh` does the following:
+1. installs [uv](https://docs.astral.sh/uv/) if it is missing (it asks first);
+2. installs `mwd` as a standalone tool (`~/.local/bin/mwd`, with its own Python 3.12);
+3. runs `mwd init`, the first-time setup.
 
-Установка без скрипта:
+Install without the script:
 
 ```bash
 uv tool install --python 3.12 "mwd[telegram] @ ./mwd-0.3.0-py3-none-any.whl"
 mwd init
 ```
 
-Обновление — то же самое с новым `.whl` (`install.sh` переустанавливает с `--force`, настройки
-сохраняются). Удаление: `uv tool uninstall mwd`.
+To update, do the same with the new `.whl` (`install.sh` reinstalls with `--force`; your settings
+are kept). To uninstall: `uv tool uninstall mwd`.
 
-### Первичная настройка: `mwd init`
+### First-time setup: `mwd init`
 
-Задаёт вопросы и подставляет найденное автоматически: имя и почту из `git config`, логин из `gh`,
-часовой пояс системы, папки с репозиториями, установленные инструменты. Результат — файл
-`~/.config/mwd/personal.yaml`. После этого:
+It asks questions and fills in what it can find by itself: name and email from `git config`, login from `gh`,
+the system time zone, folders with repositories, installed tools. The result is the file
+`~/.config/mwd/personal.yaml`. After that:
 
-- для Jira, Confluence и Bitbucket спрашивает адрес, способ доступа (`api` или `mcp`) и нужен ли VPN;
-- для `access: api` добавляет в `~/.config/mwd/.env` пустые переменные для токенов (`MWD_JIRA_TOKEN` …);
-- для `access: mcp` предлагает добавить MCP-серверы в Claude Code. Авторизоваться в них нужно один
-  раз: запустить `claude`, команда `/mcp` → сервер → Authenticate;
-- если выбран Telegram, добавляет в `~/.config/mwd/.env` переменные для ключей.
+- for Jira, Confluence and Bitbucket it asks for the address, the access method (`api` or `mcp`) and whether a VPN is needed;
+- for `access: api` it adds empty token variables to `~/.config/mwd/.env` (`MWD_JIRA_TOKEN` …);
+- for `access: mcp` it offers to add the MCP servers to Claude Code. You need to sign in to them once:
+  run `claude`, command `/mcp` → server → Authenticate;
+- if Telegram is chosen, it adds variables for the keys to `~/.config/mwd/.env`.
 
-Проверка:
+Check:
 
 ```bash
 mwd doctor
@@ -69,264 +69,274 @@ mwd doctor
 
 ---
 
-## Запуск
+## Running
 
 ```bash
-mwd run --open                         # отчёт за сегодня и открыть в браузере
+mwd run --open                         # report for today and open it in the browser
 mwd run --date yesterday --open
 mwd run --date 2026-11-10
-mwd run --refresh jira,m365            # пересобрать только эти источники, остальное из кэша
-mwd run --from-cache --llm codex       # новое саммари без повторного сбора
+mwd run --refresh jira,m365            # re-collect only these sources, the rest from cache
+mwd run --from-cache --llm codex       # new summary without collecting again
 mwd run --sources git,github --llm none
-mwd run --yes                          # без вопросов (cron/планировщик)
-mwd doctor                             # проверка окружения и источников
-mwd telegram-chats --days 7            # какие чаты Telegram учитываются и почему
-mwd probe jira                         # инструменты MCP-сервера (диагностика)
-mwd week --open                        # отчёт за текущую неделю (Пн–Вс)
-mwd week --date 2026-11-04             # за неделю, в которую входит эта дата
-mwd month --open                       # за текущий месяц
+mwd run --yes                          # no questions (cron/scheduler)
+mwd doctor                             # check the environment and sources
+mwd telegram-chats --days 7            # which Telegram chats are counted and why
+mwd probe jira                         # tools of an MCP server (diagnostics)
+mwd week --open                        # report for the current week (Mon–Sun)
+mwd week --date 2026-11-04             # for the week that contains this date
+mwd month --open                       # for the current month
 mwd period --from 2026-11-02 --to 2026-11-12
-mwd db info                            # что лежит в истории
+mwd db info                            # what is stored in the history
 ```
 
-Отчёты по умолчанию лежат в `~/.local/share/mwd/reports/<дата>.html`, кэш — в
-`~/.local/share/mwd/data/<дата>/` (сырые ответы источников, события, метрики, вход и выход модели).
-Пути меняются в `personal.yaml` (`report.dir`, `report.data_dir`).
+By default, reports are saved to `~/.local/share/mwd/reports/<date>.html`, and the cache to
+`~/.local/share/mwd/data/<date>/` (raw source responses, events, metrics, model input and output).
+You can change the paths in `personal.yaml` (`report.dir`, `report.data_dir`).
 
-Два запуска за один и тот же день одновременно не идут: второй сразу сообщает, что сбор уже идёт.
+Two runs for the same day cannot happen at the same time: the second one says right away that collection is already running.
 
-### История и отчёты за неделю/месяц
+### History and weekly/monthly reports
 
-Каждый `mwd run` дописывает день в локальную базу SQLite `<data_dir>/mwd.db` (права только для
-владельца). База — **производный индекс**: источник истины — кэши дней, и `mwd db rebuild`
-пересобирает её из них целиком. Дни, собранные до появления истории, подхватываются
-`mwd db import` (или автоматически при первом `mwd week`).
+Each `mwd run` adds the day to a local SQLite database `<data_dir>/mwd.db` (readable only by the
+owner). The database is a **derived index**: the source of truth is the day caches, and `mwd db rebuild`
+rebuilds it from them completely. Days collected before history existed are picked up by
+`mwd db import` (or automatically on the first `mwd week`).
 
-Что даёт история:
-- **Связи между днями.** Из событий детерминированно, только по точным ключам, извлекаются
-  сущности: Jira-задачи (только реальных проектов), PR и issues GitHub, PR Bitbucket, репозитории,
-  чаты Teams/Telegram, серии встреч, сессии AI-агентов. Две сущности связаны, если встречаются в
-  одном событии: PR ↔ сессия агента, из которой его комментировали; PR ↔ Jira-ключ из ветки;
-  чат ↔ PR, на который там дали ссылку.
-- **Отчёт за период** (`mwd week`, `mwd month`, `mwd period`):
-  - графики по дням: активное время, встречи, AI, сообщения, действия в своих и чужих PR, через
-    агента, переключения, окно рабочего дня на фоне обычного режима;
-  - средние за рабочий день и Δ к прошлому такому же периоду. Дни без данных — это «нет данных», а
-    не ноль;
-  - таблица PR, issues и Jira с теплокартой по дням (мои действия, просмотры, чужая активность),
-    статусом, автором, сроком жизни и связями;
-  - хвосты: мои открытые PR и сколько дней я их не трогал, Jira-задачи, которые менял, но не закрыл;
-  - серии встреч: сколько раз был, сколько не проверить;
-  - саммари модели поверх этих агрегатов. Ссылки модели на несуществующие сущности отбрасываются.
-    Саммари кэшируется в `<data_dir>/periods/` и пересчитывается, только когда изменились данные.
+What history gives you:
+- **Links between days.** Entities are taken from events deterministically, only by exact keys:
+  Jira issues (only from real projects), GitHub PRs and issues, Bitbucket PRs, repositories,
+  Teams/Telegram chats, meeting series, AI agent sessions. Two entities are linked if they appear in
+  the same event: PR ↔ the agent session it was commented from; PR ↔ Jira key from the branch;
+  chat ↔ PR that was linked there.
+- **Period report** (`mwd week`, `mwd month`, `mwd period`):
+  - charts by day: active time, meetings, AI, messages, actions in my own and other people's PRs, through
+    an agent, context switches, working-day window against the usual hours;
+  - averages per working day and Δ compared to the previous period of the same length. Days without data are "no data", not
+    zero;
+  - a table of PRs, issues and Jira with a heatmap by day (my actions, views, other people's activity),
+    status, author, age and links;
+  - loose ends: my open PRs and how many days I have not touched them, Jira issues I changed but did not close;
+  - meeting series: how many times I attended, how many could not be verified;
+  - the model's summary on top of these aggregates. Model links to entities that do not exist are dropped.
+    The summary is cached in `<data_dir>/periods/` and is recalculated only when the data changes.
 
-### AI-токены: куда ушли и были ли потери
+### AI tokens: where they went and whether any were wasted
 
-Из логов Claude Code и Codex берётся точный расход токенов каждой сессии за день. Claude Code:
-`message.usage` по каждому запросу к модели (повторы одного запроса схлопываются) и сабагенты из
-`<сессия>/subagents/`. Codex: `token_usage_record`, а в старых логах `token_count`, плюс доля
-недельного лимита. Из выдач инструментов сохраняются только размеры, не содержимое.
+The exact token usage of every session of the day is taken from Claude Code and Codex logs. Claude Code:
+`message.usage` for each model request (repeats of the same request are merged) and subagents from
+`<session>/subagents/`. Codex: `token_usage_record`, or `token_count` in older logs, plus the share of the
+weekly limit. From tool outputs only the sizes are saved, not the content.
 
-В дневном отчёте это отдельная плашка «🤖 AI: куда ушли токены»:
-- **Стоимость в «ед.»** — взвешенные токены, примерно стоимость в обычных input-токенах. Чтение
-  кэша ×0.1, запись в кэш ×1.25 (5 мин) или ×2 (1 ч), ответ модели ×5; веса задаются в
-  `[ai.weights]`. Сырые токены показаны рядом, но почти всегда это чтение кэша: каждый шаг агента
-  заново читает весь контекст.
-- **На что ушла стоимость.** Каждый вызов модели относится к виду шагов, которые он сделал:
-  исследование, правка, тесты/сборка, git/PR, MCP-серверы, сабагенты, ответ без инструментов.
-- **Что раздувало контекст.** Новые токены каждого вызова делятся между тем, что попало в контекст
-  с прошлого шага: выдачи инструментов, мои промпты, ответы модели. Отдельно учитываются
-  пересборка кэша и компакция. Сумма точная, деление по источникам — оценка по размеру выдач.
-- **Сессии** (стоимость, кэш-хит, пик контекста, результат) и **самые дорогие запросы**: промпт
-  плюс всё, что агент делал до следующего промпта.
-- **Сигналы потерь**, все детерминированные:
-  - кэш собран заново — после паузы дольше TTL кэша или из-за смены модели;
-  - шаги при контексте больше `big_context_tokens`;
-  - огромные выдачи инструментов;
-  - один и тот же файл или команда N раз;
-  - серии ошибок, компакции, прерывания;
-  - дорогая сессия без файлов, PR и записей.
+In the daily report this is a separate panel "🤖 AI: where the tokens went":
+- **Cost in "units"** — weighted tokens, roughly the cost in plain input tokens. Cache read
+  ×0.1, cache write ×1.25 (5 min) or ×2 (1 h), model output ×5; the weights are set in
+  `[ai.weights]`. Raw tokens are shown next to it, but they are almost always cache reads: each agent step
+  reads the whole context again.
+- **What the cost went to.** Each model call is assigned to the kind of steps it made:
+  research, editing, tests/build, git/PR, MCP servers, subagents, answer without tools.
+- **What grew the context.** The new tokens of each call are split between what entered the context
+  since the previous step: tool outputs, my prompts, model answers. Cache rebuilds and compaction are
+  counted separately. The total is exact; the split by source is an estimate based on output size.
+- **Sessions** (cost, cache hit, peak context, result) and **the most expensive requests**: a prompt
+  plus everything the agent did until the next prompt.
+- **Waste signals**, all deterministic:
+  - the cache was built again — after a pause longer than the cache TTL or because the model changed;
+  - steps with a context larger than `big_context_tokens`;
+  - huge tool outputs;
+  - the same file or command N times;
+  - runs of errors, compactions, interruptions;
+  - an expensive session with no files, PRs or writes.
 
-Это кандидаты, не приговор: исследование без правок тоже бывает полезным.
+These are candidates, not a verdict: research without edits can also be useful.
 
-Highlights и lowlights по этим цифрам модель пишет в «💡 Выводы» с бейджем «AI». В отчёте за период
-та же плашка за весь период: по проектам, самые дорогие сессии, сколько раз сработал каждый сигнал.
-Тренды `AI-токены` и `кэш-хит` идут вместе с остальными графиками.
+The model writes highlights and lowlights based on these numbers in "💡 Insights" with an "AI" badge. The period report
+has the same panel for the whole period: by project, the most expensive sessions, how many times each signal fired.
+The `AI tokens` and `cache hit` trends are shown with the other charts.
 
-Если задать `[ai.prices]` (USD за 1M токенов по префиксу модели), появится оценка по API-ценам.
-После изменения настроек `[ai]` пересоберите сессии: `mwd run --refresh claude_code,codex`.
+If you set `[ai.prices]` (USD per 1M tokens by model prefix), an estimate at API prices appears.
+After you change the `[ai]` settings, re-collect the sessions: `mwd run --refresh claude_code,codex`.
 
-### Проверка перед запуском
+### Checks before a run
 
-Каждый `mwd run` и `mwd doctor` сначала проверяет **окружение**:
-- `personal.yaml`: найден ли, нет ли опечаток в ключах;
-- Claude Code: установлен, выполнен вход, вход именно через claude.ai;
+Each `mwd run` and `mwd doctor` first checks the **environment**:
+- `personal.yaml`: whether it is found and whether there are typos in the keys;
+- Claude Code: installed, signed in, and signed in through claude.ai;
 - Codex;
 - git;
-- доступность серверов Jira / Confluence / Bitbucket (и VPN, если он отмечен как нужный);
-- запись в каталог данных.
+- whether the Jira / Confluence / Bitbucket servers are reachable (and the VPN, if it is marked as needed);
+- write access to the data folder.
 
-Потом проверяет **источники**. Статусы: ✅ готово, ⚠️ с оговоркой, ❌ не готово, ⚪ выключено. У
-каждой проблемы есть подсказка, что именно сделать:
+Then it checks the **sources**. Statuses: ✅ ready, ⚠️ ready with a warning, ❌ not ready, ⚪ turned off.
+Each problem comes with a hint on what exactly to do:
 
 ```text
-Окружение:
-  ✅ Личные настройки  ~/.config/mwd/personal.yaml
-  ❌ Доступ к серверам jira.example.com:443 — DNS не резолвится
-       → подключить VPN (нужен для: jira)
-Источники:
-  ❌ Jira              сервер недоступен: DNS не резолвится
+Environment:
+  ✅ Personal settings ~/.config/mwd/personal.yaml
+  ❌ Server access     jira.example.com:443 — DNS does not resolve
+       → connect the VPN (needed for: jira)
+Sources:
+  ❌ Jira              server unreachable: DNS does not resolve
   ✅ GitHub            gh: ivanivanov
 ```
 
-Если часть источников не готова, `mwd run` спрашивает: «Продолжить на N готовых? [Y/n]». Без
-терминала (cron) продолжает только с `--yes`. Если не готов ни один источник, работа завершается.
+If some sources are not ready, `mwd run` asks: "Continue with N ready sources? [Y/n]". Without a
+terminal (cron) it continues only with `--yes`. If no source is ready, it stops.
 
 ---
 
-## Настройки
+## Settings
 
-| Файл | Что в нём |
+| File | What is in it |
 |---|---|
-| `~/.config/mwd/personal.yaml` | **Личное**: кто вы, какие источники включены, белый список Telegram, чаты Teams, ваши Jira-проекты, Bitbucket-репо, папки с git, язык отчёта. Шаблон со всеми ключами — [src/mwd/personal.example.yaml](src/mwd/personal.example.yaml) |
-| `~/.config/mwd/.env` | Секреты: токены Jira / Confluence / Bitbucket, ключи Telegram API ([пример](.env.example)) |
-| [src/mwd/default_config.toml](src/mwd/default_config.toml) | Технические настройки по умолчанию, без личных данных и без адресов серверов: правила классификации, лимиты |
-| `~/.config/mwd/config.toml` | Технические переопределения при необходимости ([пример](config.example.toml)) |
+| `~/.config/mwd/personal.yaml` | **Personal**: who you are, which sources are on, the Telegram allowlist, Teams chats, your Jira projects, Bitbucket repos, git folders, report language. A template with all keys is [src/mwd/personal.example.yaml](src/mwd/personal.example.yaml) |
+| `~/.config/mwd/.env` | Secrets: Jira / Confluence / Bitbucket tokens, Telegram API keys ([example](.env.example)) |
+| [src/mwd/default_config.toml](src/mwd/default_config.toml) | Default technical settings, with no personal data and no server addresses: classification rules, limits |
+| `~/.config/mwd/config.toml` | Technical overrides, if needed ([example](config.example.toml)) |
 
-Порядок применения: `default_config.toml` < `config.toml` < `personal.yaml`. Можно указать файлы
-явно: `mwd --personal path.yaml --config path.toml run`.
+Order of precedence: `default_config.toml` < `config.toml` < `personal.yaml`. You can point to the files
+explicitly: `mwd --personal path.yaml --config path.toml run`.
+
+### Report language
+
+The LLM summary is written in English by default. Set `report.language` in `personal.yaml` to get it in
+another language, for example `ru` for Russian:
+
+```yaml
+report:
+  language: ru
+```
 
 ### Jira, Confluence, Bitbucket
 
-У каждого сервиса свой блок в `personal.yaml`: адрес, способ доступа и нужен ли VPN.
+Each service has its own block in `personal.yaml`: the address, the access method and whether a VPN is needed.
 
 ```yaml
 jira:
-  url: https://jira.example.com     # или https://example.atlassian.net
-  access: api                       # api — REST API с токеном; mcp — через MCP-сервер
-  vpn: false                        # true — сервер доступен только через VPN
+  url: https://jira.example.com     # or https://example.atlassian.net
+  access: api                       # api = REST API with a token; mcp = through an MCP server
+  vpn: false                        # true = the server is only reachable through a VPN
   projects: [PROJ]
 bitbucket:
   url: https://bitbucket.org        # Server/DC: https://git.example.com
   access: api
 ```
 
-- **`access: api`** — прямой REST API, без LLM. Поддерживаются Jira Cloud и Server/Data Center,
-  Confluence Cloud и Server/Data Center, Bitbucket Server/Data Center и Bitbucket Cloud. Токен
-  хранится в `~/.config/mwd/.env`, а не в `personal.yaml`:
-  - Server/Data Center — personal access token: `MWD_JIRA_TOKEN=…` (авторизация `bearer`);
-  - Cloud (`*.atlassian.net`, `bitbucket.org`) — e-mail и API token: `MWD_JIRA_USER=…`,
-    `MWD_JIRA_TOKEN=…` (авторизация `basic`).
+- **`access: api`** — direct REST API, no LLM. Supported: Jira Cloud and Server/Data Center,
+  Confluence Cloud and Server/Data Center, Bitbucket Server/Data Center and Bitbucket Cloud. The token
+  is stored in `~/.config/mwd/.env`, not in `personal.yaml`:
+  - Server/Data Center — personal access token: `MWD_JIRA_TOKEN=…` (`bearer` auth);
+  - Cloud (`*.atlassian.net`, `bitbucket.org`) — e-mail and API token: `MWD_JIRA_USER=…`,
+    `MWD_JIRA_TOKEN=…` (`basic` auth).
 
-  Тип сервера и авторизации определяются по адресу; при необходимости их можно задать явно:
-  `flavor: cloud|server`, `auth: basic|bearer`. Проверка: `mwd probe jira` покажет, под кем выполнен вход.
-- **`access: mcp`** — когда прямого API нет, а есть MCP-сервер с инструментами в стиле mcp-atlassian
-  (`jira_search`, `jira_get_issue`, `confluence_search`, `list_pull_requests` …). Адрес — `mcp_url`,
-  имя в Claude Code — `mcp_server`. Вызовы идут через Claude Code, где живёт OAuth сервера.
-- **`vpn: true`** влияет только на подсказки `mwd doctor`: если сервер недоступен, он предложит
-  включить VPN.
+  The server type and auth type are detected from the address; if needed, you can set them explicitly:
+  `flavor: cloud|server`, `auth: basic|bearer`. To check: `mwd probe jira` shows who you are signed in as.
+- **`access: mcp`** — when there is no direct API, but there is an MCP server with tools in the mcp-atlassian style
+  (`jira_search`, `jira_get_issue`, `confluence_search`, `list_pull_requests` …). The address is `mcp_url`,
+  the name in Claude Code is `mcp_server`. Calls go through Claude Code, which holds the server's OAuth.
+- **`vpn: true`** only affects the hints from `mwd doctor`: if the server is unreachable, it will suggest
+  connecting the VPN.
 
-Правила для истории браузера (какие страницы Jira, Confluence и Bitbucket считать рабочими)
-строятся из этих адресов автоматически.
+Rules for browser history (which Jira, Confluence and Bitbucket pages count as work)
+are built from these addresses automatically.
 
 ---
 
-## Источники и как они считаются
+## Sources and how they are counted
 
-| Источник | Откуда | Что считается моим |
+| Source | From where | What counts as mine |
 |---|---|---|
-| Claude Code | `~/.claude/projects/**.jsonl` (+ сабагенты) | Сессии, промпты, изменённые файлы, активные интервалы, расход токенов |
-| Codex | `~/.codex/sessions/**` | То же + доля недельного лимита |
-| Git | `git log --all --reflog --no-merges` по папкам из `git.roots` | Коммиты, автор которых я (по дате автора) |
-| GitHub | `gh api` | PR, ревью, комментарии, issues (все 3 страницы событий) |
-| Teams / Outlook | MCP Microsoft 365 (через `claude -p`) | Мои сообщения, встречи с подтверждённым присутствием, отправленная почта |
-| Jira | REST API или MCP | Только мои изменения (changelog) и мои комментарии |
-| Confluence | REST API или MCP | Контекст; просмотры — из браузера |
-| Bitbucket | REST API или MCP | Мои действия в PR (approve, comment, merge, push) |
-| Браузер | История Chrome, только рабочие домены | Какие задачи, страницы и PR я открывал, и примерно сколько времени |
-| Telegram | Telethon, белый список чатов | Мои сообщения в разрешённых чатах |
+| Claude Code | `~/.claude/projects/**.jsonl` (+ subagents) | Sessions, prompts, changed files, active intervals, token usage |
+| Codex | `~/.codex/sessions/**` | The same + share of the weekly limit |
+| Git | `git log --all --reflog --no-merges` in the folders from `git.roots` | Commits where I am the author (by author date) |
+| GitHub | `gh api` | PRs, reviews, comments, issues (all 3 pages of events) |
+| Teams / Outlook | Microsoft 365 MCP (through `claude -p`) | My messages, meetings with confirmed attendance, sent mail |
+| Jira | REST API or MCP | Only my changes (changelog) and my comments |
+| Confluence | REST API or MCP | Context; page views come from the browser |
+| Bitbucket | REST API or MCP | My actions in PRs (approve, comment, merge, push) |
+| Browser | Chrome history, work domains only | Which issues, pages and PRs I opened, and roughly how much time |
+| Telegram | Telethon, chat allowlist | My messages in allowed chats |
 
-### Почему MCP «детерминированно»
+### Why MCP is "deterministic"
 
-Для MCP-источников в конфиге задан **фиксированный список вызовов** с фиксированными аргументами.
-Их выполняет `claude -p` с минимальной моделью и доступом только к нужным инструментам. Данные
-берутся из **сырых ответов** инструментов, а не из текста модели. Результат принимается, только если
-модель вызвала инструмент ровно с заданными аргументами. Пропущенные вызовы, троттлинг и сбои
-подключения повторяются с теми же аргументами.
+For MCP sources the config has a **fixed list of calls** with fixed arguments.
+They are run by `claude -p` with the smallest model and access only to the needed tools. Data is
+taken from the **raw tool responses**, not from the model's text. A result is accepted only if
+the model called the tool with exactly the given arguments. Missed calls, throttling and connection
+failures are retried with the same arguments.
 
-### Ключевые правила
+### Key rules
 
-- **Встречи.** Для Teams присутствие проверяется по системному событию `callEnded` в чате встречи:
-  есть ли вы в списке участников. В минуты встреч идёт фактическое время звонка. Zoom проверить
-  нельзя: такие встречи помечаются «не проверить» и считаются отдельно. Будущие встречи не
-  учитываются.
-- **Почта.** Учитываются только письма, где вы прямой адресат (To/CC). Автоматические письма (no-reply,
-  Jira, Bitbucket, Workday, HelpDesk…), приглашения и ответы на них — это уведомления и контекст.
-  Непрочитанное письмо — время на него не тратилось.
-- **Teams.** Поиск Microsoft Graph неполный, поэтому:
-  - мои сообщения ищутся окнами по часу;
-  - история чатов, где я писал за последние 14 дней, читается напрямую.
+- **Meetings.** For Teams, attendance is checked by the system event `callEnded` in the meeting chat:
+  whether you are in the list of participants. Meeting minutes use the actual call time. Zoom cannot be
+  verified: such meetings are marked "can't check" and counted separately. Future meetings are not
+  counted.
+- **Mail.** Only mail where you are a direct recipient (To/CC) is counted. Automated mail (no-reply,
+  Jira, Bitbucket, Workday, HelpDesk…), invitations and replies to them are notifications and context.
+  Unread mail means no time was spent on it.
+- **Teams.** Microsoft Graph search is incomplete, so:
+  - my messages are searched in one-hour windows;
+  - the history of chats where I wrote in the last 14 days is read directly.
 
-  Чат, которого поиск не видит совсем, добавляется в `teams.extra_chats` по ссылке «Copy link».
-  Объявления «для всех» (`@everyone`, «Коллеги, …») идут отдельным блоком и не считаются вашим
-  временем, если вы не ответили в течение 3 часов.
-- **Jira.** «Обновлено сегодня» ≠ «изменено мной». Учитываются записи changelog и комментарии, автор
-  которых вы. Скрипт читает задачи с `update_history=false`, так что ваш «Recently viewed» не
-  меняется.
-- **Через AI-агента.** Комментарий, ревью или действие в GitHub/Bitbucket/Jira помечается «🤖 через
-  агента», если в вашей сессии Claude Code или Codex была соответствующая запись. Сопоставляются
-  система, репозиторий, тип действия, номер и время. Действие всё равно считается вашим.
-- **Время.** В шапке два итога. **Активное время (по данным)** — детерминированное объединение
-  интервалов без двойного счёта: AI-сессии, подтверждённые звонки, время на рабочих страницах,
-  ~3 минуты на действие. **Распределено (оценка)** — оценка модели.
+  A chat that search does not see at all is added to `teams.extra_chats` by its "Copy link" link.
+  Announcements "for everyone" (`@everyone`, "Colleagues, …") go in a separate block and do not count as your
+  time unless you replied within 3 hours.
+- **Jira.** "Updated today" ≠ "changed by me". Only changelog entries and comments where you are the
+  author are counted. The script reads issues with `update_history=false`, so your "Recently viewed" does not
+  change.
+- **Through an AI agent.** A comment, review or action in GitHub/Bitbucket/Jira is marked "🤖 via
+  agent" if your Claude Code or Codex session has a matching record. The system, repository,
+  action type, number and time are compared. The action still counts as yours.
+- **Time.** The header shows two totals. **Active time (from data)** is a deterministic union of
+  intervals with no double counting: AI sessions, confirmed calls, time on work pages,
+  ~3 minutes per action. **Allocated (estimate)** is the model's estimate.
 
 ### Telegram
 
-1. https://my.telegram.org → «API development tools» → создать приложение (название любое,
+1. https://my.telegram.org → "API development tools" → create an app (any name,
    Platform: Desktop) → `api_id`, `api_hash`.
-2. Вписать их в `~/.config/mwd/.env`: `MWD_TELEGRAM_API_ID=…`, `MWD_TELEGRAM_API_HASH=…`.
-3. `mwd telegram-login` в обычном терминале: телефон, код из Telegram, пароль 2FA. Сессия
-   сохраняется в `~/.config/mwd/telegram.session` с правами только для владельца.
-4. В `personal.yaml` включить `sources.telegram` и задать белый список:
-   - `include_groups` — группы;
-   - `people_from_repos` / `people_local_repos` — «люди проекта» с GitHub и из коммитов;
-   - `include_people` — отдельные люди.
+2. Put them in `~/.config/mwd/.env`: `MWD_TELEGRAM_API_ID=…`, `MWD_TELEGRAM_API_HASH=…`.
+3. Run `mwd telegram-login` in a normal terminal: phone number, code from Telegram, 2FA password. The session
+   is saved to `~/.config/mwd/telegram.session`, readable only by the owner.
+4. In `personal.yaml`, turn on `sources.telegram` and set the allowlist:
+   - `include_groups` — groups;
+   - `people_from_repos` / `people_local_repos` — "project people" from GitHub and from commits;
+   - `include_people` — specific people.
 
-   Остальные чаты не загружаются.
-
----
-
-## Известные ограничения
-
-- В Teams видно, был ли человек в звонке, но не сколько минут. Берётся длительность всего звонка.
-- Обычные звонки Teams без встречи в календаре коннектору недоступны.
-- Confluence search не отдаёт время изменения: страницы видны в отчёте, но не на таймлайне.
-- Events API GitHub хранит только ~300 последних событий. Если день старше этого окна, ваши действия
-  восстанавливаются по timeline тех PR и issues, где вы участвовали (ревью, комментарии, merge,
-  открытие и закрытие). Это детерминированно, но медленнее: 1–2 минуты на день.
-- Bitbucket видит только найденные репозитории: из `bitbucket.repos`, из ссылок в событиях дня и из
-  папок сессий.
-- Сбор Microsoft 365 занимает 1–2 минуты (окна поиска, история чатов, лимиты Graph).
-- Авторизация MCP-серверов в Claude Code со временем истекает. `mwd doctor` покажет
-  «требует авторизации»: запустите `claude`, команда `/mcp` → сервер → Authenticate.
-  Токены REST API тоже могут истечь: `mwd doctor` покажет «неверный или просроченный токен».
-- Bitbucket Cloud не отличает в истории PR push от прочих правок: они видны как «updated».
-- Граница рабочего дня задаётся в `me.day_starts_at`. Например, при `05:00` работа до 5 утра
-  относится к предыдущему дню. Обычный режим работы задаётся в `me.usual_hours`, и выводы
-  отмечают только отклонения от него.
+   Other chats are not loaded.
 
 ---
 
-## Разработка
+## Known limitations
+
+- Teams shows whether a person was in a call, but not for how many minutes. The length of the whole call is used.
+- Plain Teams calls without a calendar meeting are not available to the connector.
+- Confluence search does not return the change time: pages are shown in the report, but not on the timeline.
+- The GitHub Events API keeps only about the last 300 events. If the day is older than this window, your actions
+  are rebuilt from the timeline of the PRs and issues you took part in (reviews, comments, merge,
+  open and close). This is deterministic but slower: 1–2 minutes per day.
+- Bitbucket sees only the repositories it finds: from `bitbucket.repos`, from links in the day's events and from
+  session folders.
+- Collecting Microsoft 365 takes 1–2 minutes (search windows, chat history, Graph limits).
+- Sign-in to MCP servers in Claude Code expires over time. `mwd doctor` will show
+  "needs sign-in": run `claude`, command `/mcp` → server → Authenticate.
+  REST API tokens can also expire: `mwd doctor` will show "wrong or expired token".
+- In PR history, Bitbucket Cloud does not tell a push apart from other edits: they show up as "updated".
+- The working-day boundary is set in `me.day_starts_at`. For example, with `05:00`, work before 5 a.m.
+  belongs to the previous day. Usual working hours are set in `me.usual_hours`, and insights
+  point out only deviations from them.
+
+---
+
+## Development
 
 ```bash
 uv sync --extra telegram --group dev
 uv run --group dev pytest
-uv run mwd run --open          # из исходников
-uv build                       # dist/*.whl и *.tar.gz
-./packaging/build-dist.sh      # архив для установки: dist/mwd-<версия>.zip
+uv run mwd run --open          # from source
+uv build                       # dist/*.whl and *.tar.gz
+./packaging/build-dist.sh      # install archive: dist/mwd-<version>.zip
 ```
 
-Структура: `src/mwd/collectors/` — по одному коллектору на источник; `mcp_gateway.py` — выполнение
-фиксированных MCP-вызовов; `rest_api.py` — те же вызовы через REST API Jira, Confluence и Bitbucket; `stats.py` — метрики; `linking.py` — связь действий с AI-сессиями;
-`summarize.py` — вход и выход модели; `report/` — HTML.
+Layout: `src/mwd/collectors/` — one collector per source; `mcp_gateway.py` — runs the
+fixed MCP calls; `rest_api.py` — the same calls through the Jira, Confluence and Bitbucket REST API; `stats.py` — metrics; `linking.py` — links actions to AI sessions;
+`summarize.py` — model input and output; `report/` — HTML.

@@ -31,10 +31,10 @@ def test_claude_code_session(tmp_path):
         {"type": "ai-title", "aiTitle": "Fix flaky test"},
         {**base, "type": "user", "timestamp": "2026-11-10T08:00:00Z",
          "message": {"content": [{"type": "text", "text": "<ide_opened_file>x</ide_opened_file>"},
-                                 {"type": "text", "text": "почини тест"}]}},
+                                 {"type": "text", "text": "fix the test"}]}},
         {**base, "type": "assistant", "timestamp": "2026-11-10T08:05:00Z",
          "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": "/a/b.rs"}},
-                                 {"type": "text", "text": "Готово"}]}},
+                                 {"type": "text", "text": "Done"}]}},
         {**base, "type": "user", "timestamp": "2026-11-11T08:00:00Z",  # other day: ignored
          "message": {"content": "later"}},
         {**base, "type": "user", "isSidechain": True, "timestamp": "2026-11-10T08:01:00Z",
@@ -42,8 +42,8 @@ def test_claude_code_session(tmp_path):
     ])
     ev = claude_code.parse_session(p, DAY).to_event("claude_code", 10)
     assert ev.title == "[demo] Fix flaky test"
-    assert ev.meta["n_prompts"] == 1 and "почини тест" in ev.body and "ide_opened" not in ev.body
-    assert ev.meta["files_changed"] == ["/a/b.rs"] and ev.meta["last_answer"] == "Готово"
+    assert ev.meta["n_prompts"] == 1 and "fix the test" in ev.body and "ide_opened" not in ev.body
+    assert ev.meta["files_changed"] == ["/a/b.rs"] and ev.meta["last_answer"] == "Done"
     assert "ABC-12" in ev.tags
 
 
@@ -205,9 +205,10 @@ def test_teams_broadcasts_split_by_my_reply():
     def ev(i, kind, ts, text, chat):
         return Event(id=i, source="m365", kind=kind, ts=f"2026-11-10T{ts}:00+02:00", title=text, meta={"chatId": chat})
 
+    # Russian text below is real-world sample data for the Russian broadcast pattern ("colleagues", "everyone").
     res = SourceResult("m365", events=[
         ev("1", "teams_received", "10:00", "Коллеги, стенд упал", "A"),
-        ev("2", "teams_message", "10:05", "смотрю", "A"),
+        ev("2", "teams_message", "10:05", "looking", "A"),
         ev("3", "teams_received", "11:00", "Everyone please update deps", "B"),
         ev("4", "teams_received", "12:00", "can you review my PR?", "C"),
     ])
@@ -395,9 +396,9 @@ def test_meeting_invitation_mail_from_organizer():
     from mwd.models import SourceResult
 
     res = SourceResult("m365", events=[
-        Event(id="m", source="m365", kind="meeting", ts="2026-11-10T13:30:00+02:00", title="Widget sync - open qestions", actor="Ivan Petrov"),
-        Event(id="a", source="m365", kind="email_received", ts="2026-11-10T10:24:00+02:00", title="Widget sync - open questions", actor="Ivan Petrov"),
-        Event(id="b", source="m365", kind="email_received", ts="2026-11-10T11:00:00+02:00", title="RE: Widget sync - open questions", actor="Jane Roe"),
+        Event(id="m", source="m365", kind="meeting", ts="2026-11-10T15:00:00+02:00", title="Widget sync - open qestions", actor="Ivan Petrov"),
+        Event(id="a", source="m365", kind="email_received", ts="2026-11-10T09:00:00+02:00", title="Widget sync - open questions", actor="Ivan Petrov"),
+        Event(id="b", source="m365", kind="email_received", ts="2026-11-10T09:30:00+02:00", title="RE: Widget sync - open questions", actor="Jane Roe"),
     ])
     classify_invites(res)
     assert [e.kind for e in res.events] == ["meeting", "email_invite", "email_received"]

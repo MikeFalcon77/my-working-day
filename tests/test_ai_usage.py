@@ -83,12 +83,12 @@ def test_claude_tokens_dedup_subagents_and_signals(tmp_path):
     assert t["calls"] == 3  # r1 logged twice
     assert t["output"] == 100 + 200 + 300 and t["cache_write"] == 40000 + 4000 + 44300
     assert t["subagents"] == {"Explore": {"calls": 2, "tokens": 1100 + 10 + 1100 + 10, "weighted": 100 + 1250 + 50 + 110 + 50}}
-    assert t["by_activity"]["сабагенты: Explore"] == 1560
+    assert t["by_activity"]["subagents: Explore"] == 1560
     assert EXPLORE in t["by_activity"] and TEST in t["by_activity"]
     # call r2's new context (4005) came from the two Read results (+ previous answer): split by size
     assert t["new_context"]["Read"] > 3500 and t["new_context"][REBUILD] == 44305
     kinds = {s["kind"]: s for s in t["signals"]}
-    assert "пауза 91 мин > TTL кэша 60 мин" == kinds["cache_rebuild"]["label"]
+    assert "pause 91 min > cache TTL 60 min" == kinds["cache_rebuild"]["label"]
     assert kinds["repeat_read"]["n"] == 3 and kinds["repeat_read"]["label"] == "a.py"
     assert kinds["big_result"]["n"] == 2000
     assert kinds["interrupt"]["n"] == 1
@@ -174,4 +174,4 @@ def test_session_split_and_prompt_window(tmp_path):
     assert t["top_prompts"][0]["until"].startswith("2026-11-02T")  # last call of the only prompt's run
     big = next(s for s in t["signals"] if s["kind"] == "big_context") if any(
         s["kind"] == "big_context" for s in t["signals"]) else None
-    assert big is None or "основного потока" in big["label"]
+    assert big is None or "main-thread" in big["label"]

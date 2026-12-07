@@ -92,16 +92,16 @@ def attendance_for(sched_start: datetime, sched_end: datetime, calls: list[dict[
     cands = [c for c in calls if sched_start - WINDOW <= c["started"] <= sched_end + WINDOW]
     if not cands:
         if now < sched_end:
-            return {"attendance": UNKNOWN, "attendance_reason": "встреча ещё не закончилась"}
-        return {"attendance": UNKNOWN, "attendance_reason": "в чате встречи нет записи о звонке"}
+            return {"attendance": UNKNOWN, "attendance_reason": "meeting has not ended yet"}
+        return {"attendance": UNKNOWN, "attendance_reason": "no call record in the meeting chat"}
     ended = [c for c in cands if "ended" in c]
     if not ended:
-        return {"attendance": UNKNOWN, "attendance_reason": "звонок ещё идёт", "call_start": to_local_iso(cands[0]["started"])}
+        return {"attendance": UNKNOWN, "attendance_reason": "call still in progress", "call_start": to_local_iso(cands[0]["started"])}
     c = min(ended, key=lambda c: abs((c["started"] - sched_start).total_seconds()))
     present = me in (c.get("participants") or [])
     return {
         "attendance": ATTENDED if present else NOT_ATTENDED,
-        "attendance_reason": "есть в участниках звонка Teams" if present else "нет в участниках звонка Teams",
+        "attendance_reason": "in the Teams call participants" if present else "not in the Teams call participants",
         "call_start": to_local_iso(c["started"]),
         "call_end": to_local_iso(c["ended"]),
         "call_minutes": c.get("duration_min"),
@@ -123,7 +123,7 @@ def enrich_attendance(res: SourceResult, src: dict[str, Any], cfg: dict[str, Any
     teams_candidates = [e for e in meetings if not is_zoom(e) and e.meta.get("uri")]
     for e in meetings:
         if is_zoom(e):
-            e.meta.update(attendance=UNKNOWN, attendance_reason="Zoom: данных о присутствии нет", provider="zoom")
+            e.meta.update(attendance=UNKNOWN, attendance_reason="Zoom: no attendance data", provider="zoom")
 
     # Round 1: who am I + event details (join URL, my RSVP).
     calls = [ToolCall(get_me, {})] + [ToolCall(read, {"uri": e.meta["uri"]}) for e in teams_candidates]
@@ -142,13 +142,13 @@ def enrich_attendance(res: SourceResult, src: dict[str, Any], cfg: dict[str, Any
         res.status = "partial"
         for e in meetings:
             e.meta.setdefault("attendance", UNKNOWN)
-            e.meta.setdefault("attendance_reason", "проверка присутствия не выполнена (ошибка get_me)")
+            e.meta.setdefault("attendance_reason", "attendance not checked (get_me failed)")
         return
     threads: dict[str, list] = {}
     for e, out in zip(teams_candidates, outs[1:]):
         detail = next(iter(_objects(out.payloads)), {}) if out.ok else {}
         if not detail:
-            e.meta.update(attendance=UNKNOWN, attendance_reason=f"не удалось прочитать событие: {out.error}")
+            e.meta.update(attendance=UNKNOWN, attendance_reason=f"could not read the event: {out.error}")
             continue
         mine = [a for a in detail.get("attendees") or [] if (a.get("address") or "").lower() == cfg["identity"]["email"].lower()]
         if mine:
@@ -159,7 +159,7 @@ def enrich_attendance(res: SourceResult, src: dict[str, Any], cfg: dict[str, Any
         if detail.get("meetingTranscriptUrl"):
             e.meta["transcript_uri"] = detail["meetingTranscriptUrl"]
         if not thread:
-            e.meta.update(attendance=UNKNOWN, attendance_reason="не Teams-встреча (нет joinUrl)", provider="other")
+            e.meta.update(attendance=UNKNOWN, attendance_reason="not a Teams meeting (no joinUrl)", provider="other")
             continue
         e.meta["provider"] = "teams"
         threads.setdefault(thread, []).append(e)
@@ -171,7 +171,7 @@ def enrich_attendance(res: SourceResult, src: dict[str, Any], cfg: dict[str, Any
     for t, out in zip(keys, outs):
         if not out.ok:
             for e in threads[t]:
-                e.meta.update(attendance=UNKNOWN, attendance_reason=f"чат встречи недоступен: {out.error}")
+                e.meta.update(attendance=UNKNOWN, attendance_reason=f"meeting chat not available: {out.error}")
             continue
         recs = call_records(_objects(out.payloads))
         raw[t] = [{k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in r.items()} for r in recs]

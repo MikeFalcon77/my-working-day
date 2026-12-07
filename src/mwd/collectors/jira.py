@@ -36,9 +36,9 @@ def describe_items(items: list[dict[str, Any]]) -> str:
         f = it.get("field", "?")
         a, b = it.get("from_string"), it.get("to_string")
         if f == "status":
-            parts.append(f"статус {a or '∅'} → {b or '∅'}")
+            parts.append(f"status {a or '∅'} → {b or '∅'}")
         elif f in ("description", "summary", "Comment"):
-            parts.append(f"{f} изменено")
+            parts.append(f"{f} changed")
         elif a or b:
             parts.append(f"{f}: {clip(a or '∅', 40)} → {clip(b or '∅', 40)}")
         else:
@@ -139,7 +139,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             if _me(c.get("author"), me):
                 res.events.append(Event(
                     id=stable_id("jira", key, "comment", c.get("created")), source="jira", kind="jira_comment",
-                    ts=to_local_iso(ts), title=f"{key} комментарий: {clip(c.get('body'), 100)}",
+                    ts=to_local_iso(ts), title=f"{key} comment: {clip(c.get('body'), 100)}",
                     body=clip(c.get("body"), 600), url=url, actor="me", tags=[key], meta=base_meta,
                 ))
             else:
@@ -151,7 +151,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             res.events.append(Event(
                 id=stable_id("jira", key, "others", day.iso), source="jira", kind="jira_activity",
                 ts=to_local_iso(max(min(upd, day.end - timedelta(seconds=1)), day.start)),
-                title=f"{key} {clip(summary, 90)} — изменили другие",
+                title=f"{key} {clip(summary, 90)} — changed by others",
                 body=clip(who, 400), url=url, tags=[key], meta={**base_meta, "context_only": True, "by": sorted(others)},
             ))
     if gw.used:

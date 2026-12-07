@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -61,78 +61,78 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
   </header>
   <div class="kpis" id="kpis"></div>
 
-  <section class="card summary"><h2>Саммари периода</h2><div id="summary"></div></section>
+  <section class="card summary"><h2>Period summary</h2><div id="summary"></div></section>
 
   <section class="grid2">
-    <div class="card"><h2>✅ Главное</h2><ul class="items" id="highlights"></ul></div>
-    <div class="card"><h2>⏳ Тянется / ждёт</h2><ul class="items" id="stuck"></ul></div>
+    <div class="card"><h2>✅ Highlights</h2><ul class="items" id="highlights"></ul></div>
+    <div class="card"><h2>⏳ Dragging / waiting</h2><ul class="items" id="stuck"></ul></div>
   </section>
   <section class="grid2">
-    <div class="card"><h2>📈 Тренды</h2><ul class="items" id="trends"></ul></div>
-    <div class="card"><h2>💡 Выводы</h2><div id="insights"></div></div>
+    <div class="card"><h2>📈 Trends</h2><ul class="items" id="trends"></ul></div>
+    <div class="card"><h2>💡 Insights</h2><div id="insights"></div></div>
   </section>
-  <section class="card"><h2>➡️ Фокус дальше</h2><ul class="items" id="next_focus"></ul></section>
+  <section class="card"><h2>➡️ Next focus</h2><ul class="items" id="next_focus"></ul></section>
 
   <section class="card" id="ai-card" hidden>
-    <h2>🤖 AI: куда ушли токены <span class="it-ws" id="ai-note"></span></h2>
-    <div class="ai-sub">Взвешенные токены (ед.) ≈ стоимость в input-токенах (веса — [ai.weights]). Дни без логов сессий с токенами не учитываются.</div>
+    <h2>🤖 AI: where the tokens went <span class="it-ws" id="ai-note"></span></h2>
+    <div class="ai-sub">Weighted tokens (units) ≈ cost in input tokens (weights are in [ai.weights]). Days with no session logs with tokens are not counted.</div>
     <div class="kpis ai-kpis" id="ai-kpis"></div>
     <div class="grid2" style="margin-top:0">
-      <div><h3 class="ai-h">На что ушла стоимость, ед.</h3><div id="ai-act"></div></div>
-      <div><h3 class="ai-h">По проектам, ед.</h3><div id="ai-proj"></div></div>
+      <div><h3 class="ai-h">What the cost went to, units</h3><div id="ai-act"></div></div>
+      <div><h3 class="ai-h">By project, units</h3><div id="ai-proj"></div></div>
     </div>
     <section class="grid2">
-      <div><h3 class="ai-h">Что раздувало контекст <span class="it-ws">оценка</span></h3><div id="ai-ctx"></div></div>
-      <div><h3 class="ai-h">Сигналы потерь за период <span class="it-ws">сколько раз</span></h3><div id="ai-sig"></div></div>
+      <div><h3 class="ai-h">What grew the context <span class="it-ws">estimate</span></h3><div id="ai-ctx"></div></div>
+      <div><h3 class="ai-h">Waste signals in the period <span class="it-ws">how many times</span></h3><div id="ai-sig"></div></div>
     </section>
-    <section><h3 class="ai-h">Самые дорогие сессии</h3>
-      <div class="tbl-wrap"><table><thead><tr><th>День</th><th>Сессия</th><th>Стоимость, ед.</th><th>Кэш-хит</th><th>Пик контекста</th><th>Результат</th></tr></thead><tbody id="ai-sess"></tbody></table></div>
+    <section><h3 class="ai-h">Most expensive sessions</h3>
+      <div class="tbl-wrap"><table><thead><tr><th>Day</th><th>Session</th><th>Cost, units</th><th>Cache hit</th><th>Peak context</th><th>Result</th></tr></thead><tbody id="ai-sess"></tbody></table></div>
     </section>
   </section>
 
   <section class="card">
-    <h2>По дням <span class="it-ws" id="trend-note"></span></h2>
+    <h2>By day <span class="it-ws" id="trend-note"></span></h2>
     <div class="sm" id="charts"></div>
-    <div class="legend"><span><svg width="14" height="10"><rect width="14" height="10" fill="url(#hatch)"/></svg> нет данных</span>
-      <span id="band-legend" hidden><svg width="14" height="10"><rect width="14" height="10" class="band" style="fill:color-mix(in srgb, var(--accent) 10%, transparent)"/></svg> обычный режим</span></div>
+    <div class="legend"><span><svg width="14" height="10"><rect width="14" height="10" fill="url(#hatch)"/></svg> no data</span>
+      <span id="band-legend" hidden><svg width="14" height="10"><rect width="14" height="10" class="band" style="fill:color-mix(in srgb, var(--accent) 10%, transparent)"/></svg> usual hours</span></div>
   </section>
 
   <section class="card">
-    <h2>Рабочие сущности <span class="it-ws">PR, issues, Jira — по дням касания</span></h2>
+    <h2>Work items <span class="it-ws">PRs, issues, Jira — by days touched</span></h2>
     <div class="filters">
-      <input id="q" type="search" placeholder="Поиск по названию или ключу…">
-      <select id="ftype"><option value="">Все типы</option><option value="gh_pr">GitHub PR</option>
+      <input id="q" type="search" placeholder="Search by title or key…">
+      <select id="ftype"><option value="">All types</option><option value="gh_pr">GitHub PR</option>
         <option value="gh_issue">GitHub issue</option><option value="bb_pr">Bitbucket PR</option><option value="jira">Jira</option></select>
-      <select id="fmode"><option value="">Действия и просмотры</option><option value="act">Только с моими действиями</option>
-        <option value="mine">Только мои PR</option></select>
+      <select id="fmode"><option value="">Actions and views</option><option value="act">Only with my actions</option>
+        <option value="mine">Only my PRs</option></select>
     </div>
     <div class="tbl-wrap"><table>
-      <thead><tr><th>Сущность</th><th>Статус</th><th id="heat-th"></th><th class="num" title="мои действия / просмотры / через агента">Действ.</th>
-        <th class="num" title="дней от первого до последнего появления во всей истории">Живёт</th></tr></thead>
+      <thead><tr><th>Item</th><th>Status</th><th id="heat-th"></th><th class="num" title="my actions / views / via agent">Actions</th>
+        <th class="num" title="days from first to last appearance in all history">Age</th></tr></thead>
       <tbody id="tbody"></tbody>
     </table></div>
     <div class="more" id="more"></div>
     <div class="legend">
-      <span><span class="heat"><i class="a1"></i><i class="a2"></i><i class="a3"></i></span>мои действия: 1 · 2–3 · 4+</span>
-      <span><span class="heat"><i class="v"></i></span>только просмотр</span>
-      <span><span class="heat"><i class="c"></i></span>только чужая активность</span>
-      <span><span class="heat"><i class="nd"></i></span>нет данных</span>
+      <span><span class="heat"><i class="a1"></i><i class="a2"></i><i class="a3"></i></span>my actions: 1 · 2–3 · 4+</span>
+      <span><span class="heat"><i class="v"></i></span>views only</span>
+      <span><span class="heat"><i class="c"></i></span>only others' activity</span>
+      <span><span class="heat"><i class="nd"></i></span>no data</span>
     </div>
   </section>
 
   <section class="grid2">
-    <div class="card"><h2>Мои открытые PR</h2><ul class="items" id="my-open"></ul></div>
-    <div class="card"><h2>Jira: менял, но не закрыто</h2><ul class="items" id="jira-open"></ul></div>
+    <div class="card"><h2>My open PRs</h2><ul class="items" id="my-open"></ul></div>
+    <div class="card"><h2>Jira: changed but not closed</h2><ul class="items" id="jira-open"></ul></div>
   </section>
 
   <section class="grid2">
-    <div class="card"><h2>Серии встреч</h2><div class="tbl-wrap"><table>
-      <thead><tr><th>Встреча</th><th class="num">Раз</th><th>Был / не проверить</th><th class="num">Мин</th></tr></thead>
+    <div class="card"><h2>Meeting series</h2><div class="tbl-wrap"><table>
+      <thead><tr><th>Meeting</th><th class="num">Times</th><th>Attended / can't check</th><th class="num">Min</th></tr></thead>
       <tbody id="meetings"></tbody></table></div></div>
-    <div class="card"><h2>Репозитории и чаты</h2><ul class="items" id="repos"></ul></div>
+    <div class="card"><h2>Repos and chats</h2><ul class="items" id="repos"></ul></div>
   </section>
 
-  <section class="card"><h2>Дни</h2><ul class="items days-list" id="days"></ul></section>
+  <section class="card"><h2>Days</h2><ul class="items days-list" id="days"></ul></section>
   <div class="foot" id="foot"></div>
 </div>
 <div id="tip" hidden></div>
@@ -148,10 +148,10 @@ const P = JSON.parse(document.getElementById('data').textContent);
 const S = P.summary || {};
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmtMin = m => { m = Math.round(m || 0); return m >= 60 ? `${Math.floor(m/60)} ч ${String(m%60).padStart(2,'0')} м` : `${m} м`; };
-const tok = n => n == null ? '—' : n >= 1e6 ? (n/1e6).toFixed(n >= 1e8 ? 0 : 1).replace('.', ',') + 'M' : n >= 1e3 ? Math.round(n/1e3) + 'k' : String(Math.round(n));
+const fmtMin = m => { m = Math.round(m || 0); return m >= 60 ? `${Math.floor(m/60)} h ${String(m%60).padStart(2,'0')} m` : `${m} m`; };
+const tok = n => n == null ? '—' : n >= 1e6 ? (n/1e6).toFixed(n >= 1e8 ? 0 : 1) + 'M' : n >= 1e3 ? Math.round(n/1e3) + 'k' : String(Math.round(n));
 const fmtVal = (v, unit) => v == null ? '—' : unit === 'min' ? fmtMin(v) : unit === 'tok' ? tok(v)
-  : unit === 'pct' ? Math.round(v * 1000) / 10 + '%' : (Math.round(v * 10) / 10).toLocaleString('ru-RU');
+  : unit === 'pct' ? Math.round(v * 1000) / 10 + '%' : (Math.round(v * 10) / 10).toLocaleString('en-GB');
 const dm = iso => `${iso.slice(8,10)}.${iso.slice(5,7)}`;
 const hh = h => { if (h == null) return '—'; const m = Math.round(h * 60); const H = Math.floor(m / 60);
   return `${String(H % 24).padStart(2,'0')}:${String(m % 60).padStart(2,'0')}${H >= 24 ? '⁺¹' : ''}`; };
@@ -160,21 +160,21 @@ const DAYS = P.days;
 
 // ---------- header
 $('hdr-label').textContent = P.label;
-$('hdr-days').textContent = `данные за ${P.days_with_data} из ${DAYS.length} дн. · работал ${P.worked_days} дн.`;
-if (S._meta) $('hdr-model').textContent = `саммари: ${S._meta.model}`;
-$('headline').textContent = S.headline || 'Саммари периода не сгенерировано (--llm none или ошибка LLM)';
-const T = P.totals, delta = t => t && t.delta_pct != null ? ` (${t.delta_pct > 0 ? '▲ +' : t.delta_pct < 0 ? '▼ ' : '±'}${t.delta_pct}% к пред.)` : '';
+$('hdr-days').textContent = `data for ${P.days_with_data} of ${DAYS.length} days · worked ${P.worked_days} days`;
+if (S._meta) $('hdr-model').textContent = `summary: ${S._meta.model}`;
+$('headline').textContent = S.headline || 'No period summary (--llm none or LLM error)';
+const T = P.totals, delta = t => t && t.delta_pct != null ? ` (${t.delta_pct > 0 ? '▲ +' : t.delta_pct < 0 ? '▼ ' : '±'}${t.delta_pct}% vs previous)` : '';
 $('totals').innerHTML = T.active_minutes
-  ? `<span>Активное время: <b>${fmtMin(T.active_minutes.sum)}</b></span><span>в среднем <b>${fmtMin(T.active_minutes.avg)}</b> за рабочий день${esc(delta(T.active_minutes))}</span>`
-  : '<span class="empty">Нет данных за период</span>';
+  ? `<span>Active time: <b>${fmtMin(T.active_minutes.sum)}</b></span><span>on average <b>${fmtMin(T.active_minutes.avg)}</b> per working day${esc(delta(T.active_minutes))}</span>`
+  : '<span class="empty">No data for this period</span>';
 
 // ---------- KPIs: average per worked day, with period sum and delta to the previous period
 $('kpis').innerHTML = P.metrics.filter(m => T[m.key]).map(m => {
   const t = T[m.key];
-  const d = t.delta_pct == null ? (P.prev.days_with_data ? '' : 'нет данных за прошлый период')
-    : `${t.delta_pct > 0 ? '▲ +' : t.delta_pct < 0 ? '▼ ' : '± '}${t.delta_pct}% к «${P.prev.label}»`;
-  return `<div class="kpi"><div class="l">${esc(m.label)} · в день</div><div class="v">${fmtVal(t.avg, m.unit)}</div>`
-    + `<div class="s">${m.unit === 'pct' ? 'среднее' : 'всего ' + fmtVal(t.sum, m.unit)} за ${t.n} дн.</div><div class="d">${esc(d)}</div></div>`;
+  const d = t.delta_pct == null ? (P.prev.days_with_data ? '' : 'no data for the previous period')
+    : `${t.delta_pct > 0 ? '▲ +' : t.delta_pct < 0 ? '▼ ' : '± '}${t.delta_pct}% vs "${P.prev.label}"`;
+  return `<div class="kpi"><div class="l">${esc(m.label)} · per day</div><div class="v">${fmtVal(t.avg, m.unit)}</div>`
+    + `<div class="s">${m.unit === 'pct' ? 'average' : 'total ' + fmtVal(t.sum, m.unit)} over ${t.n} days</div><div class="d">${esc(d)}</div></div>`;
 }).join('');
 
 // ---------- summary blocks
@@ -197,7 +197,7 @@ function items(id, arr) {
 }
 ['highlights', 'stuck', 'trends', 'next_focus'].forEach(k => items(k, S[k]));
 const ICO = {positive: '+', risk: '!', pattern: '~', suggestion: '→'};
-const TNAME = {positive: 'хорошо', risk: 'риск', pattern: 'паттерн', suggestion: 'совет'};
+const TNAME = {positive: 'good', risk: 'risk', pattern: 'pattern', suggestion: 'tip'};
 $('insights').innerHTML = [...(S.insights || [])].sort((a, b) => (a.area === 'ai') - (b.area === 'ai')).map(i => `<div class="insight"><div class="ico ${esc(i.type)}">${ICO[i.type]||'·'}</div>`
   + `<div><div class="itype">${esc(TNAME[i.type] || i.type)}${i.area === 'ai' ? '<span class="badge-ai">AI</span>' : ''}</div><div class="it-title">${esc(i.title)}</div><div class="it-details">${esc(i.details)}</div></div></div>`).join('') || '<div class="empty">—</div>';
 
@@ -205,25 +205,25 @@ $('insights').innerHTML = [...(S.insights || [])].sort((a, b) => (a.area === 'ai
 (() => {
   const A = P.ai; if (!A) return;
   $('ai-card').hidden = false;
-  $('ai-note').textContent = `данные за ${A.days} дн.`;
-  const plural = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}`;
+  $('ai-note').textContent = `data for ${A.days} days`;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const pct = x => x == null ? '—' : Math.round(x * 1000) / 10 + '%';
   const subW = Object.values(A.subagents || {}).reduce((a, b) => a + b, 0);
   const tiles = [
-    ['Стоимость за период', tok(A.weighted) + ' ед.', `${tok(A.tokens)} токенов сырьём · ${A.calls} вызовов`],
-    ['Кэш-хит', pct(A.cache_hit), `прочитано из кэша ${tok(A.cache_read)}`],
-    ['Сабагенты', subW ? tok(subW) + ' ед.' : '—', subW ? `${Math.round(subW / A.weighted * 100)}% стоимости` : ''],
+    ['Period cost', tok(A.weighted) + ' units', `${tok(A.tokens)} raw tokens · ${A.calls} calls`],
+    ['Cache hit', pct(A.cache_hit), `read from cache ${tok(A.cache_read)}`],
+    ['Subagents', subW ? tok(subW) + ' units' : '—', subW ? `${Math.round(subW / A.weighted * 100)}% of cost` : ''],
   ];
-  if (A.cost_usd != null) tiles.push(['≈ по API-ценам', '$' + A.cost_usd.toFixed(2), '[ai.prices]']);
-  if (A.codex_limit_pct != null) tiles.push(['Лимит Codex', `+${A.codex_limit_pct}%`, 'сумма приростов за дни']);
+  if (A.cost_usd != null) tiles.push(['≈ at API prices', '$' + A.cost_usd.toFixed(2), '[ai.prices]']);
+  if (A.codex_limit_pct != null) tiles.push(['Codex limit', `+${A.codex_limit_pct}%`, 'sum of daily increases']);
   $('ai-kpis').innerHTML = tiles.map(([l,v,s]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
   const bars = (obj, fmt) => {
     let rows = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
-    if (rows.length > 9) rows = [...rows.slice(0, 8), ['прочее', rows.slice(8).reduce((a, r) => a + r[1], 0)]];
+    if (rows.length > 9) rows = [...rows.slice(0, 8), ['other', rows.slice(8).reduce((a, r) => a + r[1], 0)]];
     const total = rows.reduce((a, r) => a + r[1], 0) || 1, max = Math.max(1, ...rows.map(r => r[1]));
-    return rows.map(([k, v]) => `<div class="alloc-row" title="${esc(k)}: ${fmt(v)} (${Math.round(v / total * 100)}%)"><div class="lab">${esc(k)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%"></div></div><div class="val">${fmt(v)}</div></div>`).join('') || '<div class="empty">нет данных</div>';
+    return rows.map(([k, v]) => `<div class="alloc-row" title="${esc(k)}: ${fmt(v)} (${Math.round(v / total * 100)}%)"><div class="lab">${esc(k)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%"></div></div><div class="val">${fmt(v)}</div></div>`).join('') || '<div class="empty">no data</div>';
   };
-  const SIG = {cache_rebuild: 'кэш собран заново', big_context: 'огромный контекст', big_result: 'огромная выдача', repeat_read: 'файл перечитан', repeat_cmd: 'команда повторена', error_streak: 'серия ошибок', compaction: 'компакция', interrupt: 'прерывания', no_outcome: 'дорогая сессия без видимого результата'};
+  const SIG = {cache_rebuild: 'cache rebuilt', big_context: 'huge context', big_result: 'huge tool output', repeat_read: 'file read again', repeat_cmd: 'command repeated', error_streak: 'error streak', compaction: 'compaction', interrupt: 'interruptions', no_outcome: 'expensive session with no visible result'};
   $('ai-act').innerHTML = bars(A.by_activity, tok);
   $('ai-proj').innerHTML = bars(A.by_project, tok);
   $('ai-ctx').innerHTML = bars(A.new_context, tok);
@@ -232,7 +232,7 @@ $('insights').innerHTML = [...(S.insights || [])].sort((a, b) => (a.area === 'ai
   $('ai-sess').innerHTML = A.top_sessions.map(r => `<tr><td class="tm"><a href="${r.date}.html">${dm(r.date)}</a></td><td>${esc(r.title)}</td>` +
     `<td class="num"><span class="inbar" style="width:${Math.max(2, r.weighted / maxW * 80).toFixed(0)}px"></span>${tok(r.weighted)}</td>` +
     `<td class="num">${pct(r.cache_hit)}</td><td class="num">${tok(r.peak_ctx)}</td>` +
-    `<td>${r.no_outcome ? '<span class="it-ws" style="margin:0">нет видимого</span>' : [r.files && plural(r.files, 'файл', 'файла', 'файлов'), r.writes && plural(r.writes, 'запись', 'записи', 'записей'), r.links && `${r.links} PR`].filter(Boolean).join(' · ')}</td></tr>`).join('');
+    `<td>${r.no_outcome ? '<span class="it-ws" style="margin:0">none visible</span>' : [r.files && plural(r.files, 'file', 'files'), r.writes && plural(r.writes, 'write', 'writes'), r.links && plural(r.links, 'PR', 'PRs')].filter(Boolean).join(' · ')}</td></tr>`).join('');
 })();
 
 // ---------- tooltip
@@ -260,14 +260,14 @@ function chart(m) {
   let g = `<line class="base" x1="0" x2="${W}" y1="${H-PADB}" y2="${H-PADB}"/>`;
   DAYS.forEach((d, i) => {
     const x = PADL + i*step + (step - bw)/2, v = vals[i];
-    const tipH = `<div class="tt">${esc(d.weekday)} ${dm(d.date)}</div>${d.future ? 'ещё впереди' : !d.has_data ? 'нет данных' : esc(m.label) + ': <b>' + fmtVal(v, m.unit) + '</b>'}`;
+    const tipH = `<div class="tt">${esc(d.weekday)} ${dm(d.date)}</div>${d.future ? 'still ahead' : !d.has_data ? 'no data' : esc(m.label) + ': <b>' + fmtVal(v, m.unit) + '</b>'}`;
     if (!d.has_data && !d.future) g += `<rect class="nodata" x="${x}" y="${PADT}" width="${bw}" height="${ih}"/>`;
     else if (v) { const h = Math.max(2, v / max * ih); g += `<path class="bar" d="${topBar(x, H-PADB-h, bw, h)}"/>`; }
     g += `<rect class="hit" data-tip="${esc(tipH)}" x="${PADL + i*step}" y="0" width="${step}" height="${H-PADB}"/>`;
   });
   const t = T[m.key];
-  return `<div class="sm-cell"><h3>${esc(m.label)}</h3><div class="sub">макс ${fmtVal(max, m.unit)}${t ? ' · в среднем ' + fmtVal(t.avg, m.unit) : ''}</div>`
-    + `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.label)} по дням">${g}${ticks}</svg></div>`;
+  return `<div class="sm-cell"><h3>${esc(m.label)}</h3><div class="sub">max ${fmtVal(max, m.unit)}${t ? ' · average ' + fmtVal(t.avg, m.unit) : ''}</div>`
+    + `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.label)} by day">${g}${ticks}</svg></div>`;
 }
 // Working-day window: floating bar from first to last activity; band = usual hours (if set).
 function windowChart() {
@@ -285,34 +285,34 @@ function windowChart() {
     g += `<line class="grid" x1="0" x2="${W - RW}" y1="${y(h)}" y2="${y(h)}"/><text x="${W}" y="${y(h) + 3}" text-anchor="end">${hh(h).replace(':00','')}</text>`;
   DAYS.forEach((d, i) => {
     const x = PADL + i*st + (st - bw2)/2;
-    const tipH = `<div class="tt">${esc(d.weekday)} ${dm(d.date)}</div>` + (d.window && d.window[0] != null ? `${hh(d.window[0])}–${hh(d.window[1])}` : d.has_data ? 'нет активности' : 'нет данных');
+    const tipH = `<div class="tt">${esc(d.weekday)} ${dm(d.date)}</div>` + (d.window && d.window[0] != null ? `${hh(d.window[0])}–${hh(d.window[1])}` : d.has_data ? 'no activity' : 'no data');
     if (!d.has_data && !d.future) g += `<rect class="nodata" x="${x}" y="${PADT}" width="${bw2}" height="${ih}"/>`;
     else if (d.window && d.window[0] != null) g += `<rect class="bar" rx="3" x="${x}" y="${y(d.window[0])}" width="${bw2}" height="${Math.max(2, y(d.window[1]) - y(d.window[0]))}"/>`;
     g += `<rect class="hit" data-tip="${esc(tipH)}" x="${PADL + i*st}" y="0" width="${st}" height="${H-PADB}"/>`;
   });
-  return `<div class="sm-cell"><h3>Окно рабочего дня</h3><div class="sub">первая–последняя активность</div>`
-    + `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Окно рабочего дня по дням">${g}${tickRow(st)}</svg></div>`;
+  return `<div class="sm-cell"><h3>Working day window</h3><div class="sub">first–last activity</div>`
+    + `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Working day window by day">${g}${tickRow(st)}</svg></div>`;
 }
 $('charts').innerHTML = windowChart() + P.metrics.map(chart).join('');
-$('trend-note').textContent = 'каждый график в своём масштабе · наведите на столбец';
+$('trend-note').textContent = 'each chart has its own scale · hover a bar';
 
 // ---------- entities table with day heat cells
 const DATA_DAYS = new Set(DAYS.filter(d => d.has_data).map(d => d.date));
-$('heat-th').innerHTML = `<div class="heat-head">${DAYS.map(d => `<span title="${dm(d.date)}">${n <= 10 ? d.weekday.slice(0,1) : d.date.slice(8)}</span>`).join('')}</div>`;
+$('heat-th').innerHTML = `<div class="heat-head">${DAYS.map(d => `<span title="${dm(d.date)}">${n <= 10 ? d.weekday.slice(0,2) : d.date.slice(8)}</span>`).join('')}</div>`;
 function shortKey(k) { return k.replace(/^gh:[^/]+\//, '').replace(/^bb:/, '').replace(/^jira:/, '').replace(/^meeting:/, ''); }
 function heat(x) {
   return `<div class="heat">${DAYS.map(d => {
     const c = x.days[d.date];
-    if (!DATA_DAYS.has(d.date)) return `<i class="nd" data-tip="${dm(d.date)}: нет данных"></i>`;
+    if (!DATA_DAYS.has(d.date)) return `<i class="nd" data-tip="${dm(d.date)}: no data"></i>`;
     if (!c) return '<i></i>';
     const cls = c.act >= 4 ? 'a3' : c.act >= 2 ? 'a2' : c.act ? 'a1' : c.view ? 'v' : c.ctx ? 'c' : '';
-    return `<i class="${cls}" data-tip="${esc(`<div class='tt'>${dm(d.date)}</div>действий ${c.act} · просмотров ${c.view} · чужих ${c.ctx}`)}"></i>`;
+    return `<i class="${cls}" data-tip="${esc(`<div class='tt'>${dm(d.date)}</div>actions ${c.act} · views ${c.view} · others ${c.ctx}`)}"></i>`;
   }).join('')}</div>`;
 }
-const STATUS = {merged: 'смержен', closed: 'закрыт', declined: 'отклонён', open: 'открыт'};
+const STATUS = {merged: 'merged', closed: 'closed', declined: 'declined', open: 'open'};
 function status(x) {
   const s = x.status ? (STATUS[x.status] || x.status) : '';
-  const own = x.type === 'jira' ? '' : x.my_item === true ? '<span class="badge mine">мой</span> ' : x.my_item === false ? `<span class="badge" title="автор">${esc(x.author)}</span> ` : '';
+  const own = x.type === 'jira' ? '' : x.my_item === true ? '<span class="badge mine">mine</span> ' : x.my_item === false ? `<span class="badge" title="author">${esc(x.author)}</span> ` : '';
   return own + (s ? `<span class="badge">${esc(s)}</span>` : '');
 }
 let limit = 40;
@@ -329,9 +329,9 @@ function renderTable() {
     + `<span class="key">${esc(TYPE[x.type] || x.type)} ${esc(shortKey(x.key))}</span></td>`
     + `<td>${status(x)}</td><td>${heat(x)}</td>`
     + `<td class="num">${x.act} / ${x.view}${x.agent ? ` / 🤖${x.agent}` : ''}</td>`
-    + `<td class="num" title="${x.first_date ? dm(x.first_date) + '–' + dm(x.last_date) : ''}">${x.lifetime_days ?? '—'} дн.</td></tr>`).join('')
-    || '<tr><td colspan="5" class="empty">Нет сущностей</td></tr>';
-  $('more').innerHTML = all.length > limit ? `<button id="more-btn">Показать все (${all.length})</button>` : '';
+    + `<td class="num" title="${x.first_date ? dm(x.first_date) + '–' + dm(x.last_date) : ''}">${x.lifetime_days ?? '—'} d</td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">No work items</td></tr>';
+  $('more').innerHTML = all.length > limit ? `<button id="more-btn">Show all (${all.length})</button>` : '';
   if (all.length > limit) $('more-btn').onclick = () => { limit = 1e9; renderTable(); };
 }
 $('tbody').addEventListener('click', ev => {
@@ -340,11 +340,11 @@ $('tbody').addEventListener('click', ev => {
   const next = tr.nextElementSibling;
   if (next && next.classList.contains('detail')) { next.remove(); return; }
   const x = P.work_items[+tr.dataset.i];
-  const links = x.links.length ? x.links.map(l => `${esc(shortKey(l.key))} ${esc(l.title || '')} <span class="key">×${l.n}</span>`).join('<br>') : 'связей в этом периоде нет';
+  const links = x.links.length ? x.links.map(l => `${esc(shortKey(l.key))} ${esc(l.title || '')} <span class="key">×${l.n}</span>`).join('<br>') : 'no links in this period';
   tr.insertAdjacentHTML('afterend', `<tr class="detail"><td colspan="5">`
-    + `<b>Связано (появлялись в одних событиях):</b><br>${links}<br><br>`
-    + `Впервые: ${x.first_date ? dm(x.first_date) : '—'} · последний раз: ${x.last_date ? dm(x.last_date) : '—'} · чужая активность: ${x.ctx}`
-    + (x.idle_days != null ? ` · моё последнее действие ${x.idle_days} дн. назад` : '') + `</td></tr>`);
+    + `<b>Linked (seen in the same events):</b><br>${links}<br><br>`
+    + `First: ${x.first_date ? dm(x.first_date) : '—'} · last: ${x.last_date ? dm(x.last_date) : '—'} · others' activity: ${x.ctx}`
+    + (x.idle_days != null ? ` · my last action ${x.idle_days} days ago` : '') + `</td></tr>`);
 });
 $('q').oninput = e => { state.q = e.target.value.toLowerCase(); renderTable(); };
 $('ftype').onchange = e => { state.type = e.target.value; renderTable(); };
@@ -355,30 +355,30 @@ renderTable();
 function tail(id, arr, empty) {
   $(id).innerHTML = arr.length ? arr.map(x => `<li><div class="it-title">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || shortKey(x.key))}</a>` : esc(x.title || shortKey(x.key))}</div>`
     + `<div class="it-details"><span class="key">${esc(shortKey(x.key))}</span> · ${status(x)} · `
-    + (x.idle_days != null ? `моё последнее действие ${x.idle_days} дн. назад (${dm(x.last_mine)})` : 'моих действий в периоде нет') + `</div></li>`).join('')
+    + (x.idle_days != null ? `my last action ${x.idle_days} days ago (${dm(x.last_mine)})` : 'no actions by me in this period') + `</div></li>`).join('')
     : `<li class="empty">${empty}</li>`;
 }
-tail('my-open', P.tails.my_open_prs, 'Открытых моих PR нет');
-tail('jira-open', P.tails.jira_open, 'Нет');
+tail('my-open', P.tails.my_open_prs, 'No open PRs of mine');
+tail('jira-open', P.tails.jira_open, 'None');
 
 // ---------- meetings
 $('meetings').innerHTML = P.meetings.map(m => `<tr><td>${esc(m.title)}</td><td class="num">${m.n}</td>`
-  + `<td><div class="att" data-tip="${esc(`был ${m.attended} · не проверить ${m.unknown} · не был ${m.missed}`)}">`
+  + `<td><div class="att" data-tip="${esc(`attended ${m.attended} · can't check ${m.unknown} · not there ${m.missed}`)}">`
   + `<b class="y" style="width:${m.attended / m.n * 100}%"></b><b class="u" style="width:${m.unknown / m.n * 100}%"></b></div>`
-  + `<span class="key">${m.attended} / ${m.unknown}${m.missed ? ` · не был ${m.missed}` : ''}</span></td>`
-  + `<td class="num">${m.minutes || '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Встреч нет</td></tr>';
+  + `<span class="key">${m.attended} / ${m.unknown}${m.missed ? ` · not there ${m.missed}` : ''}</span></td>`
+  + `<td class="num">${m.minutes || '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No meetings</td></tr>';
 
 // ---------- repos & chats
 $('repos').innerHTML = [...P.repos.slice(0, 8).map(r => [`📁 ${shortKey(r.key).replace(/^repo:/, '')}`, r]),
-  ...P.chats.slice(0, 8).map(c => [`💬 ${c.title || (c.key.startsWith('teams:') ? 'чат Teams' : 'чат Telegram')}`, c])]
-  .map(([t, r]) => `<li><div class="it-title">${esc(t)} <span class="key">${r.act} действ. · ${r.days_active} дн.</span></div>${heat(r)}</li>`).join('')
+  ...P.chats.slice(0, 8).map(c => [`💬 ${c.title || (c.key.startsWith('teams:') ? 'Teams chat' : 'Telegram chat')}`, c])]
+  .map(([t, r]) => `<li><div class="it-title">${esc(t)} <span class="key">${r.act} actions · ${r.days_active} days</span></div>${heat(r)}</li>`).join('')
   || '<li class="empty">—</li>';
 
 // ---------- days
 $('days').innerHTML = DAYS.filter(d => d.has_data).map(d => `<li><span class="dd"><a href="${d.date}.html">${d.weekday} ${dm(d.date)}</a></span>`
-  + `<span>${esc(d.headline || '—')}</span></li>`).join('') || '<li class="empty">Нет собранных дней</li>';
+  + `<span>${esc(d.headline || '—')}</span></li>`).join('') || '<li class="empty">No collected days</li>';
 
-$('foot').textContent = `Сформировано ${P.generated_at} · период ${P.start} — ${P.end} · сравнение с «${P.prev.label}» (${P.prev.days_with_data} дн. с данными) · все цифры детерминированные, текст — модель.`;
+$('foot').textContent = `Generated ${P.generated_at} · period ${P.start} — ${P.end} · compared with "${P.prev.label}" (${P.prev.days_with_data} days with data) · all numbers are deterministic, the text is from the model.`;
 })();
 </script>
 </body>

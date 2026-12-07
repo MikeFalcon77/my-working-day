@@ -33,7 +33,7 @@ def render_report(date: str, results: list[SourceResult], events: list[Event], s
 
 
 def render_period(p: dict[str, Any], summary: dict[str, Any] | None, out_path: Path) -> Path:
-    return _render("period.html.j2", p | {"summary": summary or {}}, out_path, title=f"Мой период · {p['label']}")
+    return _render("period.html.j2", p | {"summary": summary or {}}, out_path, title=f"My period · {p['label']}")
 
 
 def _render(template: str, data: dict[str, Any], out_path: Path, **context: Any) -> Path:

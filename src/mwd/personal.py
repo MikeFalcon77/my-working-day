@@ -127,13 +127,13 @@ def service_rules(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     if jira:
         rules.append({"site": "jira", "like": f"{jira}/browse/%",
                       "pattern": re.escape(_host_path(jira)) + r"/browse/([A-Z][A-Z0-9]+-\d+)",
-                      "id": r"\1", "kind": "jira_view", "label": "открыл Jira"})
+                      "id": r"\1", "kind": "jira_view", "label": "opened Jira"})
     conf = (srcs.get("confluence", {}).get("url") or "").rstrip("/")
     if conf:
         rules.append({"site": "confluence", "like": f"{conf}/%", "strip_query": False,
                       "pattern": re.escape(_host_path(conf))
                       + r"/(display/[^?#]+|pages/viewpage\.action\?pageId=\d+|spaces/[^?#]+/pages/\d+)",
-                      "id": r"\1", "kind": "confluence_view", "label": "открыл Confluence"})
+                      "id": r"\1", "kind": "confluence_view", "label": "opened Confluence"})
     bb = srcs.get("bitbucket", {})
     bb_url = (bb.get("url") or "").rstrip("/")
     if bb_url:
@@ -141,7 +141,7 @@ def service_rules(cfg: dict[str, Any]) -> list[dict[str, Any]]:
         tail = r"/([^/]+)/([^/]+)/pull-requests/(\d+)" if cloud else r"/projects/([^/]+)/repos/([^/]+)/pull-requests/(\d+)"
         rules.append({"site": "bitbucket", "like": f"{bb_url}/%" if cloud else f"{bb_url}/projects/%",
                       "pattern": re.escape(_host_path(bb_url)) + tail, "id": r"\1/\2#\3",
-                      "kind": "bb_pr_view", "label": "открыл PR"})
+                      "kind": "bb_pr_view", "label": "opened PR"})
     return rules
 
 
@@ -191,5 +191,5 @@ def _apply_derived(cfg: dict[str, Any]) -> None:
         for org in orgs:
             rules.append({"site": "github", "like": f"https://github.com/{org}/%",
                           "pattern": rf"github\.com/({org}/[^/]+)/(pull|issues)/(\d+)", "id": r"\1#\3",
-                          "kind": "gh_view", "label": "открыл GitHub"})
+                          "kind": "gh_view", "label": "opened GitHub"})
         cfg["sources"]["browser"]["rules"] = rules

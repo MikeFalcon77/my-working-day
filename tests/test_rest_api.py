@@ -210,7 +210,7 @@ def test_no_vendor_hosts_in_defaults():
 # --------------------------------------------------------------------------- checks / VPN
 
 
-@pytest.mark.parametrize("vpn, expect", [(True, "VPN"), (False, "адрес")])
+@pytest.mark.parametrize("vpn, expect", [(True, "VPN"), (False, "address")])
 def test_vpn_hint_only_when_configured(monkeypatch, vpn, expect):
     cfg = _base_cfg()
     cfg.update(_config_files=[], _personal_file="/p.yaml", _personal_warnings=[])
@@ -218,7 +218,7 @@ def test_vpn_hint_only_when_configured(monkeypatch, vpn, expect):
     cfg["output"]["data_dir"] = "/tmp"
     cfg["sources"]["jira"].update(enabled=True, url="https://jira.example.com", vpn=vpn)
     _apply_services(cfg)
-    monkeypatch.setattr(checks, "_reachable", lambda h, p, timeout=4.0: "DNS не резолвится")
+    monkeypatch.setattr(checks, "_reachable", lambda h, p, timeout=4.0: "DNS does not resolve")
     out, unreachable = checks.run_prereqs(cfg, ["jira"], "none")
     net = next(c for c in out if c.key == "net")
     assert net.status == checks.FAIL and expect in net.fix and ("VPN" in net.fix) == vpn

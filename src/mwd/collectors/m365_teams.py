@@ -1,4 +1,4 @@
-"""Teams broadcasts (@everyone / "коллеги, …" / channel posts) are not my time unless I replied."""
+"""Teams broadcasts (@everyone / "colleagues, …" / channel posts) are not my time unless I replied."""
 
 from __future__ import annotations
 
@@ -48,6 +48,7 @@ def classify_broadcasts(res: SourceResult, src: dict[str, Any]) -> None:
 
 
 def _norm_subject(s: str) -> str:
+    # "ответ"/"пересл" are the Russian Teams/Outlook reply/forward prefixes (real data, keep).
     s = re.sub(r"^\s*((re|fw|fwd|ответ|пересл)\s*:\s*)+", "", s or "", flags=re.I)
     return re.sub(r"\W+", " ", s).strip().lower()
 
@@ -136,7 +137,7 @@ def backfill_my_messages(res: SourceResult, src: dict[str, Any], cfg: dict[str, 
             text = TAG_RE.sub(" ", m.get("bodyPreview") or m.get("summary") or "").strip()
             res.events.append(Event(
                 id=stable_id("m365", "teams_sent", m.get("id")), source="m365", kind="teams_message",
-                ts=to_local_iso(ts), title=clip(text or "(без текста)", 200), body=clip(text, 600),
+                ts=to_local_iso(ts), title=clip(text or "(no text)", 200), body=clip(text, 600),
                 url=m.get("webUrl"), actor=who, meta={"chatId": chat, "id": m.get("id"), "call": "chat_backfill"},
             ))
             have.add(str(m.get("id")))

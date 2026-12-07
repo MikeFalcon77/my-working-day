@@ -37,7 +37,7 @@ def login(src: dict[str, Any]) -> None:
         await client.start()  # prompts on stdin for phone / code / password
         try:
             me = await client.get_me()
-            print(f"OK: вошли как {me.first_name or ''} (@{me.username}). Сессия: {src['session_file']}.session")
+            print(f"OK: signed in as {me.first_name or ''} (@{me.username}). Session: {src['session_file']}.session")
         finally:
             await client.disconnect()
 

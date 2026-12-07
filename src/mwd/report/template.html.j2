@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Мой день · {{ date }}</title>
+<title>My day · {{ date }}</title>
 <style>
 {% include "_base.css.j2" %}
 </style>
@@ -18,70 +18,70 @@
   </header>
   <div class="kpis" id="kpis"></div>
 
-  <section class="card summary"><h2>Саммари</h2><div id="summary"></div></section>
+  <section class="card summary"><h2>Summary</h2><div id="summary"></div></section>
 
   <section class="grid2">
-    <div class="card"><h2>✅ Сделано</h2><ul class="items" id="done"></ul></div>
-    <div class="card"><h2>🔄 В процессе</h2><ul class="items" id="in_progress"></ul></div>
+    <div class="card"><h2>✅ Done</h2><ul class="items" id="done"></ul></div>
+    <div class="card"><h2>🔄 In progress</h2><ul class="items" id="in_progress"></ul></div>
   </section>
 
   <section class="card">
-    <h2>Таймлайн дня</h2>
-    <div class="tl-wrap"><svg id="timeline" role="img" aria-label="Таймлайн событий по источникам"></svg></div>
-    <div class="it-ws" style="margin:6px 0 0">Крупные точки — мои действия, мелкие бледные — контекст (уведомления, объявления, действия других). Встречи: сплошная полоса — был в звонке Teams (фактическое время), штриховка — присутствие не проверить (Zoom и т.п.), пунктирный контур — не был / отклонил.</div>
+    <h2>Day timeline</h2>
+    <div class="tl-wrap"><svg id="timeline" role="img" aria-label="Timeline of events by source"></svg></div>
+    <div class="it-ws" style="margin:6px 0 0">Big dots are my actions; small pale dots are context (notifications, announcements, actions by others). Meetings: solid bar means I was in the Teams call (actual time), hatched means attendance can't be checked (Zoom etc.), dashed outline means I was not there or declined.</div>
   </section>
 
   <section class="grid2">
-    <div class="card"><h2>Распределение времени <span class="it-ws" id="alloc-total">оценка, мин</span></h2><div id="alloc"></div></div>
-    <div class="card"><h2>Потоки работы</h2><ul class="items" id="workstreams"></ul></div>
+    <div class="card"><h2>Time split <span class="it-ws" id="alloc-total">estimate, min</span></h2><div id="alloc"></div></div>
+    <div class="card"><h2>Workstreams</h2><ul class="items" id="workstreams"></ul></div>
   </section>
 
   <section class="card" id="ai-card" hidden>
-    <h2>🤖 AI: куда ушли токены</h2>
-    <div class="ai-sub">Взвешенные токены (ед.) ≈ стоимость в input-токенах: чтение кэша ×0.1, запись в кэш ×1.25–2, ответ модели ×5 (веса — в конфиге [ai.weights]). Суммы — точно из логов Claude Code / Codex; деление нового контекста по источникам — оценка по размеру выдач.</div>
+    <h2>🤖 AI: where the tokens went</h2>
+    <div class="ai-sub">Weighted tokens (units) ≈ cost in input tokens: cache read ×0.1, cache write ×1.25–2, model output ×5 (weights are in config [ai.weights]). Totals are exact, from Claude Code / Codex logs; the split of new context by source is an estimate based on output size.</div>
     <div class="kpis ai-kpis" id="ai-kpis"></div>
     <div class="grid2" style="margin-top:0">
-      <div><h3 class="ai-h">На что ушла стоимость <span class="it-ws">по видам шагов агента, ед.</span></h3><div id="ai-act"></div></div>
-      <div><h3 class="ai-h">Что раздувало контекст <span class="it-ws">новые токены в контексте, оценка</span></h3><div id="ai-ctx"></div></div>
+      <div><h3 class="ai-h">What the cost went to <span class="it-ws">by agent step type, units</span></h3><div id="ai-act"></div></div>
+      <div><h3 class="ai-h">What grew the context <span class="it-ws">new tokens in context, estimate</span></h3><div id="ai-ctx"></div></div>
     </div>
-    <section><h3 class="ai-h">Сессии <span class="it-ws">стоимость и результат</span></h3>
-      <div class="tbl-wrap"><table><thead><tr><th>Сессия</th><th>Стоимость, ед.</th><th>Кэш-хит</th><th>Пик контекста</th><th>Результат</th><th>Сигналы</th></tr></thead><tbody id="ai-sess"></tbody></table></div>
+    <section><h3 class="ai-h">Sessions <span class="it-ws">cost and result</span></h3>
+      <div class="tbl-wrap"><table><thead><tr><th>Session</th><th>Cost, units</th><th>Cache hit</th><th>Peak context</th><th>Result</th><th>Signals</th></tr></thead><tbody id="ai-sess"></tbody></table></div>
     </section>
     <section class="grid2">
-      <div><h3 class="ai-h">Самые дорогие запросы <span class="it-ws">промпт и всё, что агент делал до следующего</span></h3><div id="ai-prompts"></div></div>
-      <div><h3 class="ai-h">Сигналы потерь <span class="it-ws">кандидаты, не приговор</span></h3><div id="ai-sig"></div></div>
+      <div><h3 class="ai-h">Most expensive prompts <span class="it-ws">the prompt and all the agent did until the next one</span></h3><div id="ai-prompts"></div></div>
+      <div><h3 class="ai-h">Waste signals <span class="it-ws">candidates, not a verdict</span></h3><div id="ai-sig"></div></div>
     </section>
   </section>
 
   <section class="grid2">
-    <div class="card"><h2>💡 Выводы</h2><div id="insights"></div></div>
-    <div class="card"><h2>➡️ На завтра</h2><ul class="items" id="tomorrow"></ul></div>
+    <div class="card"><h2>💡 Insights</h2><div id="insights"></div></div>
+    <div class="card"><h2>➡️ For tomorrow</h2><ul class="items" id="tomorrow"></ul></div>
   </section>
 
   <section class="grid2">
-    <div class="card"><h2>Встречи</h2><ul class="items" id="meetings"></ul></div>
-    <div class="card"><h2>Коммуникации</h2><div id="comms" class="summary"></div></div>
+    <div class="card"><h2>Meetings</h2><ul class="items" id="meetings"></ul></div>
+    <div class="card"><h2>Communication</h2><div id="comms" class="summary"></div></div>
   </section>
 
   <section class="card" id="bc-card" hidden>
-    <h2>📢 Объявления «для всех» <span class="it-ws">@everyone, «коллеги…», каналы — не учитываются во времени, если я не ответил</span></h2>
+    <h2>📢 Announcements to everyone <span class="it-ws">@everyone, "hi all…", channels — not counted as my time unless I replied</span></h2>
     <div id="broadcasts"></div>
   </section>
 
   <section class="card">
-    <h2>Все события <span class="it-ws" id="evcount"></span></h2>
+    <h2>All events <span class="it-ws" id="evcount"></span></h2>
     <div class="filters">
-      <input id="q" type="search" placeholder="Поиск по заголовку, тексту, тегам…">
-      <select id="kind"><option value="">Все типы</option></select>
+      <input id="q" type="search" placeholder="Search title, text, tags…">
+      <select id="kind"><option value="">All types</option></select>
     </div>
     <div class="filters" id="srcfilter"></div>
     <div class="tbl-wrap"><table>
-      <thead><tr><th data-k="ts">Время ▾</th><th data-k="source">Источник</th><th data-k="kind">Тип</th><th data-k="title">Событие</th></tr></thead>
+      <thead><tr><th data-k="ts">Time ▾</th><th data-k="source">Source</th><th data-k="kind">Type</th><th data-k="title">Event</th></tr></thead>
       <tbody id="tbody"></tbody>
     </table></div>
   </section>
 
-  <section class="card"><h2>Источники</h2><div id="sources"></div></section>
+  <section class="card"><h2>Sources</h2><div id="sources"></div></section>
   <div class="foot" id="foot"></div>
 </div>
 <div id="tip" hidden></div>
@@ -104,30 +104,30 @@ const BASE = DAY0 - START_H * 36e5;            // midnight of D.date in the repo
 const toH = iso => (Date.parse(iso) - BASE) / 36e5;   // hours since that midnight (may exceed 24)
 const inDay = iso => { const t = Date.parse(iso); return t >= DAY0 && t < DAY1; };
 const col = src => `var(--s-${src}, var(--muted))`;
-const fmtMin = m => m >= 60 ? `${Math.floor(m/60)} ч ${String(m%60).padStart(2,'0')} м` : `${m} м`;
+const fmtMin = m => m >= 60 ? `${Math.floor(m/60)} h ${String(m%60).padStart(2,'0')} m` : `${m} m`;
 
 // ---------- header
-$('hdr-date').textContent = new Date(D.date + 'T12:00:00').toLocaleDateString('ru-RU', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+$('hdr-date').textContent = new Date(D.date + 'T12:00:00').toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
 const st = D.stats;
-if (st.first_activity) $('hdr-span').textContent = `активность ${hm(st.first_activity)}–${hm(st.last_activity)}`;
-if (S._meta) $('hdr-model').textContent = `саммари: ${S._meta.model}`;
-$('headline').textContent = S.headline || 'Саммари не сгенерировано (--llm none или ошибка LLM)';
+if (st.first_activity) $('hdr-span').textContent = `active ${hm(st.first_activity)}–${hm(st.last_activity)}`;
+if (S._meta) $('hdr-model').textContent = `summary: ${S._meta.model}`;
+$('headline').textContent = S.headline || 'No summary (--llm none or LLM error)';
 const allocTotal = (S.time_allocation || []).reduce((a, x) => a + (x.minutes || 0), 0);
 $('totals').innerHTML =
-  `<span title="Объединение интервалов без двойного счёта: AI-сессии, подтверждённые звонки, просмотры рабочих страниц, ~3 мин на каждое моё действие">Активное время (по данным): <b>${fmtMin(st.active_minutes || 0)}</b></span>` +
-  (allocTotal ? `<span title="Сумма блока «Распределение времени» — оценка модели">Распределено (оценка): <b>${fmtMin(allocTotal)}</b></span>` : '') +
-  (st.first_activity ? `<span>Окно дня: <b>${hm(st.first_activity)}–${hm(st.last_activity)}</b></span>` : '');
-$('srcchips').innerHTML = D.sources.map(s => `<span title="${esc(s.warnings.join('\n'))}"><span class="dot" style="background:${col(s.source)}"></span> ${esc(LABEL[s.source]||s.source)} <b class="status-${s.status}">${s.status === 'ok' ? '✓' : s.status === 'disabled' ? '—' : s.status === 'partial' ? '◐' : s.status === 'not_ready' ? '✕ не готов' : '✕'}</b></span>`).join('');
+  `<span title="Union of time spans, nothing counted twice: AI sessions, confirmed calls, work page views, ~3 min for each of my actions">Active time (from data): <b>${fmtMin(st.active_minutes || 0)}</b></span>` +
+  (allocTotal ? `<span title="Total of the Time split block — model estimate">Allocated (estimate): <b>${fmtMin(allocTotal)}</b></span>` : '') +
+  (st.first_activity ? `<span>Day window: <b>${hm(st.first_activity)}–${hm(st.last_activity)}</b></span>` : '');
+$('srcchips').innerHTML = D.sources.map(s => `<span title="${esc(s.warnings.join('\n'))}"><span class="dot" style="background:${col(s.source)}"></span> ${esc(LABEL[s.source]||s.source)} <b class="status-${s.status}">${s.status === 'ok' ? '✓' : s.status === 'disabled' ? '—' : s.status === 'partial' ? '◐' : s.status === 'not_ready' ? '✕ not ready' : '✕'}</b></span>`).join('');
 
 // ---------- KPIs
 const kpis = [
-  ['Встречи (подтв.)', fmtMin(st.meeting_minutes), `${st.meetings_attended} был · ${st.meetings_unknown} не проверить` + (st.meeting_minutes_unknown ? ` (${fmtMin(st.meeting_minutes_unknown)})` : '') + (st.meetings_missed ? ` · ${st.meetings_missed} пропущено/отклонено` : '') + (st.meetings_upcoming ? ` · ${st.meetings_upcoming} ещё впереди` : '')],
-  ['AI-агенты', fmtMin(st.ai_minutes), `${st.ai_sessions} сессий · ${st.ai_prompts} промптов`],
-  ['Код', `${st.commits}`, `моих коммитов (git) · ${st.prs} PR (${st.pr_actions ?? 0} действий` + (st.writes_via_agent ? `, ${st.writes_via_agent} через агентов` : '') + ')'],
-  ['Jira', `${st.jira_issues}`, `задач изменил/прокомментировал · ${st.jira_viewed||0} открывал`],
-  ['Сообщения', `${st.messages_sent}`, `моих (Teams + Telegram)` + (st.teams_broadcasts ? ` · ${st.teams_broadcasts} объявлений отдельно` : '')],
-  ['Почта', `${st.emails_sent}`, `отправлено · ${st.emails_received} от людей мне` + (st.emails_received_unread ? ` (${st.emails_received_unread} не прочитано)` : '') + ` · ${st.email_notifications||0} уведомлений`],
-  ['Переключения', `${st.context_switches}`, 'смен потока работы'],
+  ['Meetings (confirmed)', fmtMin(st.meeting_minutes), `${st.meetings_attended} attended · ${st.meetings_unknown} can't check` + (st.meeting_minutes_unknown ? ` (${fmtMin(st.meeting_minutes_unknown)})` : '') + (st.meetings_missed ? ` · ${st.meetings_missed} missed/declined` : '') + (st.meetings_upcoming ? ` · ${st.meetings_upcoming} still ahead` : '')],
+  ['AI agents', fmtMin(st.ai_minutes), `${st.ai_sessions} sessions · ${st.ai_prompts} prompts`],
+  ['Code', `${st.commits}`, `my commits (git) · ${st.prs} PRs (${st.pr_actions ?? 0} actions` + (st.writes_via_agent ? `, ${st.writes_via_agent} via agents` : '') + ')'],
+  ['Jira', `${st.jira_issues}`, `issues changed/commented · ${st.jira_viewed||0} opened`],
+  ['Messages', `${st.messages_sent}`, `mine (Teams + Telegram)` + (st.teams_broadcasts ? ` · ${st.teams_broadcasts} announcements shown apart` : '')],
+  ['Email', `${st.emails_sent}`, `sent · ${st.emails_received} from people to me` + (st.emails_received_unread ? ` (${st.emails_received_unread} unread)` : '') + ` · ${st.email_notifications||0} notifications`],
+  ['Context switches', `${st.context_switches}`, 'workstream changes'],
 ];
 $('kpis').innerHTML = kpis.map(([l,v,s]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
 
@@ -143,11 +143,11 @@ function evidence(ids) {
     `<li><span class="dot" style="background:${col(e.source)}"></span><span class="tm">${hm(e.ts)}</span>` +
     `<span class="jump" data-id="${esc(e.id)}">${esc(e.title)}</span>` +
     (e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener">↗</a>` : '') + `</li>`).join('');
-  return `<details class="ev"><summary>${ids.length} подтвержд. событий</summary><ul class="evlist">${lis}</ul></details>`;
+  return `<details class="ev"><summary>${ids.length} supporting events</summary><ul class="evlist">${lis}</ul></details>`;
 }
 function items(id, arr, extra) {
   const el = $(id);
-  if (!arr || !arr.length) { el.innerHTML = '<li class="empty">нет</li>'; return; }
+  if (!arr || !arr.length) { el.innerHTML = '<li class="empty">none</li>'; return; }
   el.innerHTML = arr.map(x => `<li><span class="it-title">${esc(x.title || x.name)}</span>` +
     (x.workstream ? `<span class="it-ws">${esc(x.workstream)}</span>` : '') +
     (extra ? extra(x) : '') +
@@ -158,62 +158,62 @@ items('meetings', S.meetings);
 items('workstreams', S.workstreams, x => x.minutes_estimate ? `<span class="it-ws">≈ ${fmtMin(x.minutes_estimate)}</span>` : '');
 
 const ICON = {positive: '+', risk: '!', pattern: '≈', suggestion: '→'};
-const TNAME = {positive: 'хорошо', risk: 'риск', pattern: 'паттерн', suggestion: 'совет'};
+const TNAME = {positive: 'good', risk: 'risk', pattern: 'pattern', suggestion: 'tip'};
 const insights = [...(S.insights||[])].sort((a, b) => (a.area === 'ai') - (b.area === 'ai'));
-$('insights').innerHTML = insights.map(i => `<div class="insight"><div class="ico ${esc(i.type)}" aria-hidden="true">${ICON[i.type]||'•'}</div><div><div class="itype">${TNAME[i.type]||esc(i.type)}${i.area === 'ai' ? '<span class="badge-ai" title="Эффективность работы с AI-агентами">AI</span>' : ''}</div><div class="it-title">${esc(i.title)}</div><div class="it-details">${esc(i.details)}</div></div></div>`).join('') || '<div class="empty">нет</div>';
+$('insights').innerHTML = insights.map(i => `<div class="insight"><div class="ico ${esc(i.type)}" aria-hidden="true">${ICON[i.type]||'•'}</div><div><div class="itype">${TNAME[i.type]||esc(i.type)}${i.area === 'ai' ? '<span class="badge-ai" title="How well AI agents were used">AI</span>' : ''}</div><div class="it-title">${esc(i.title)}</div><div class="it-details">${esc(i.details)}</div></div></div>`).join('') || '<div class="empty">none</div>';
 
 // ---------- AI token usage
 (() => {
   const A = st.ai_usage; if (!A) return;
   $('ai-card').hidden = false;
-  const tok = n => n == null ? '—' : n >= 1e6 ? (n/1e6).toFixed(n >= 1e8 ? 0 : 1).replace('.', ',') + 'M' : n >= 1e3 ? Math.round(n/1e3) + 'k' : String(Math.round(n));
-  const plural = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}`;
+  const tok = n => n == null ? '—' : n >= 1e6 ? (n/1e6).toFixed(n >= 1e8 ? 0 : 1) + 'M' : n >= 1e3 ? Math.round(n/1e3) + 'k' : String(Math.round(n));
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const pct = x => x == null ? '—' : Math.round(x * 1000) / 10 + '%';
   const subW = Object.values(A.subagents || {}).reduce((a, b) => a + b, 0);
   const tools = Object.entries(A.by_tool || {}).map(([k, v]) => `${LABEL[k] || k} ${tok(v)}`).join(' · ');
   const tiles = [
-    ['Стоимость дня', tok(A.weighted) + ' ед.', `${tok(A.tokens)} токенов сырьём · ${A.calls} вызовов модели` + (Object.keys(A.by_tool||{}).length > 1 ? ' · ' + tools : '')],
-    ['Кэш-хит', pct(A.cache_hit), `прочитано из кэша ${tok(A.cache_read)} · записано ${tok(A.cache_write)} · ответ ${tok(A.output)}`],
-    ['Пик контекста', tok(A.peak_ctx), 'токенов в одном запросе'],
-    ['Сабагенты', subW ? tok(subW) + ' ед.' : '—', subW ? `${Math.round(subW / A.weighted * 100)}% стоимости дня` : 'не запускались'],
+    ['Day cost', tok(A.weighted) + ' units', `${tok(A.tokens)} raw tokens · ${A.calls} model calls` + (Object.keys(A.by_tool||{}).length > 1 ? ' · ' + tools : '')],
+    ['Cache hit', pct(A.cache_hit), `read from cache ${tok(A.cache_read)} · written ${tok(A.cache_write)} · output ${tok(A.output)}`],
+    ['Peak context', tok(A.peak_ctx), 'tokens in one request'],
+    ['Subagents', subW ? tok(subW) + ' units' : '—', subW ? `${Math.round(subW / A.weighted * 100)}% of day cost` : 'not used'],
   ];
-  if (A.cost_usd != null) tiles.push(['≈ по API-ценам', '$' + A.cost_usd.toFixed(2), 'по [ai.prices] из конфига']);
-  if (A.codex_limit_pct != null) tiles.push(['Лимит Codex', `+${A.codex_limit_pct}%`, 'недельного лимита за день']);
-  tiles.push(['Сигналы', String(A.signals.length), 'кандидатов в потери']);
+  if (A.cost_usd != null) tiles.push(['≈ at API prices', '$' + A.cost_usd.toFixed(2), 'from [ai.prices] in config']);
+  if (A.codex_limit_pct != null) tiles.push(['Codex limit', `+${A.codex_limit_pct}%`, 'of weekly limit used today']);
+  tiles.push(['Signals', String(A.signals.length), 'possible waste']);
   $('ai-kpis').innerHTML = tiles.map(([l,v,s]) => `<div class="kpi"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
-  // Single-series bars: one hue, direct value labels, top 8 + the rest folded into «прочее».
+  // Single-series bars: one hue, direct value labels, top 8 + the rest folded into "other".
   const bars = (obj, unit) => {
     let rows = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
-    if (rows.length > 9) rows = [...rows.slice(0, 8), ['прочее', rows.slice(8).reduce((a, r) => a + r[1], 0)]];
+    if (rows.length > 9) rows = [...rows.slice(0, 8), ['other', rows.slice(8).reduce((a, r) => a + r[1], 0)]];
     const total = rows.reduce((a, r) => a + r[1], 0) || 1, max = Math.max(1, ...rows.map(r => r[1]));
-    return rows.map(([k, v]) => `<div class="alloc-row" title="${esc(k)}: ${tok(v)}${unit} (${Math.round(v / total * 100)}%)"><div class="lab">${esc(k)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%"></div></div><div class="val">${tok(v)}</div></div>`).join('') || '<div class="empty">нет данных</div>';
+    return rows.map(([k, v]) => `<div class="alloc-row" title="${esc(k)}: ${tok(v)}${unit} (${Math.round(v / total * 100)}%)"><div class="lab">${esc(k)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%"></div></div><div class="val">${tok(v)}</div></div>`).join('') || '<div class="empty">no data</div>';
   };
-  $('ai-act').innerHTML = bars(A.by_activity, ' ед.');
-  $('ai-ctx').innerHTML = bars(A.new_context, ' токенов');
+  $('ai-act').innerHTML = bars(A.by_activity, ' units');
+  $('ai-ctx').innerHTML = bars(A.new_context, ' tokens');
   const maxW = Math.max(1, ...A.sessions.map(r => r.weighted));
   $('ai-sess').innerHTML = A.sessions.map(r => `<tr><td><span class="dot" style="background:${col(r.source)}"></span> <span class="jump" data-id="${esc(r.id)}" style="cursor:pointer">${esc(r.title)}</span></td>` +
-    `<td class="num" title="${r.subagents_weighted ? 'из них сабагенты ' + tok(r.subagents_weighted) : ''}"><span class="inbar" style="width:${Math.max(2, r.weighted / maxW * 80).toFixed(0)}px"></span>${tok(r.weighted)}${r.subagents_weighted ? `<div class="it-ws" style="margin:0">сабагенты ${tok(r.subagents_weighted)}</div>` : ''}</td>` +
+    `<td class="num" title="${r.subagents_weighted ? 'of which subagents ' + tok(r.subagents_weighted) : ''}"><span class="inbar" style="width:${Math.max(2, r.weighted / maxW * 80).toFixed(0)}px"></span>${tok(r.weighted)}${r.subagents_weighted ? `<div class="it-ws" style="margin:0">subagents ${tok(r.subagents_weighted)}</div>` : ''}</td>` +
     `<td class="num">${pct(r.cache_hit)}</td><td class="num">${tok(r.peak_ctx)}</td>` +
-    `<td>${r.no_outcome ? '<span class="it-ws" style="margin:0">нет видимого</span>' : [r.files && plural(r.files, 'файл', 'файла', 'файлов'), r.writes && plural(r.writes, 'запись', 'записи', 'записей'), r.links && `${r.links} PR`].filter(Boolean).join(' · ')}</td>` +
+    `<td>${r.no_outcome ? '<span class="it-ws" style="margin:0">none visible</span>' : [r.files && plural(r.files, 'file', 'files'), r.writes && plural(r.writes, 'write', 'writes'), r.links && plural(r.links, 'PR', 'PRs')].filter(Boolean).join(' · ')}</td>` +
     `<td class="num">${r.signals || ''}</td></tr>`).join('');
-  $('ai-prompts').innerHTML = (A.top_prompts || []).map(p => `<div class="sig"><span class="n">${tok(p.weighted)}</span><span><span class="what">${esc(p.text)}</span> <span class="jump" data-id="${esc(p.session)}">${hm(p.ts)}${p.until ? '–' + hm(p.until) : ''} · ${esc(p.session_title)}</span></span></div>`).join('') || '<div class="empty">нет</div>';
-  const SIG = {cache_rebuild: 'кэш собран заново', big_context: 'огромный контекст', big_result: 'огромная выдача', repeat_read: 'файл перечитан', repeat_cmd: 'команда повторена', error_streak: 'серия ошибок', compaction: 'компакция', interrupt: 'прерывания', no_outcome: 'без видимого результата'};
+  $('ai-prompts').innerHTML = (A.top_prompts || []).map(p => `<div class="sig"><span class="n">${tok(p.weighted)}</span><span><span class="what">${esc(p.text)}</span> <span class="jump" data-id="${esc(p.session)}">${hm(p.ts)}${p.until ? '–' + hm(p.until) : ''} · ${esc(p.session_title)}</span></span></div>`).join('') || '<div class="empty">none</div>';
+  const SIG = {cache_rebuild: 'cache rebuilt', big_context: 'huge context', big_result: 'huge tool output', repeat_read: 'file read again', repeat_cmd: 'command repeated', error_streak: 'error streak', compaction: 'compaction', interrupt: 'interruptions', no_outcome: 'no visible result'};
   const sigN = s => ['repeat_read', 'repeat_cmd', 'error_streak', 'compaction', 'interrupt', 'big_context'].includes(s.kind) ? `${s.n}×` : tok(s.n);
-  $('ai-sig').innerHTML = (A.signals || []).map(s => `<div class="sig"><span class="n">${esc(sigN(s))}</span><span><b>${esc(SIG[s.kind] || s.kind)}</b> <span class="what">${esc(s.label)}</span> <span class="jump" data-id="${esc(s.session)}">${s.ts ? hm(s.ts) + ' · ' : ''}${esc(s.session_title)}</span></span></div>`).join('') || '<div class="empty">не найдено</div>';
+  $('ai-sig').innerHTML = (A.signals || []).map(s => `<div class="sig"><span class="n">${esc(sigN(s))}</span><span><b>${esc(SIG[s.kind] || s.kind)}</b> <span class="what">${esc(s.label)}</span> <span class="jump" data-id="${esc(s.session)}">${s.ts ? hm(s.ts) + ' · ' : ''}${esc(s.session_title)}</span></span></div>`).join('') || '<div class="empty">none found</div>';
 })();
 
 // ---------- time allocation (single series → one color, direct value labels)
 const alloc = (S.time_allocation||[]).filter(a => a.minutes > 0).sort((a,b) => b.minutes - a.minutes);
-if (alloc.length) $('alloc-total').textContent = `оценка модели · итого ${fmtMin(alloc.reduce((a, x) => a + x.minutes, 0))}`;
+if (alloc.length) $('alloc-total').textContent = `model estimate · total ${fmtMin(alloc.reduce((a, x) => a + x.minutes, 0))}`;
 const amax = Math.max(1, ...alloc.map(a => a.minutes));
-$('alloc').innerHTML = alloc.map(a => `<div class="alloc-row" title="${esc(a.category)}: ${a.minutes} мин"><div class="lab">${esc(a.category)}</div><div class="track"><div class="fill" style="width:${(a.minutes/amax*100).toFixed(1)}%"></div></div><div class="val">${fmtMin(a.minutes)}</div></div>`).join('') || '<div class="empty">нет данных</div>';
+$('alloc').innerHTML = alloc.map(a => `<div class="alloc-row" title="${esc(a.category)}: ${a.minutes} min"><div class="lab">${esc(a.category)}</div><div class="track"><div class="fill" style="width:${(a.minutes/amax*100).toFixed(1)}%"></div></div><div class="val">${fmtMin(a.minutes)}</div></div>`).join('') || '<div class="empty">no data</div>';
 
 // ---------- timeline
 const tip = $('tip');
-const ATT = {attended: '✓ был', not_attended: '✕ не был', unknown: '? не проверить'};
+const ATT = {attended: '✓ attended', not_attended: '✕ not there', unknown: '? can\'t check'};
 function showTip(ev, e) {
   tip.innerHTML = `<div class="tt">${esc(e.title)}</div><div class="tm">${esc(LABEL[e.source]||e.source)} · ${esc(e.kind)} · ${hm(e.ts)}${e.end ? '–'+hm(e.end) : ''}</div>` +
-    (e.kind === 'meeting' ? `<div>${esc(ATT[(e.meta||{}).attendance || 'unknown'])} — ${esc((e.meta||{}).attendance_reason || '')}${(e.meta||{}).call_minutes ? ` · звонок ${fmtMin(e.meta.call_minutes)}` : ''}</div>` : '') +
+    (e.kind === 'meeting' ? `<div>${esc(ATT[(e.meta||{}).attendance || 'unknown'])} — ${esc((e.meta||{}).attendance_reason || '')}${(e.meta||{}).call_minutes ? ` · call ${fmtMin(e.meta.call_minutes)}` : ''}</div>` : '') +
     (e.body ? `<div>${esc(e.body.slice(0, 220))}${e.body.length > 220 ? '…' : ''}</div>` : '');
   tip.hidden = false; moveTip(ev);
 }
@@ -229,7 +229,7 @@ function drawTimeline() {
   const laneOf = e => e.kind === 'meeting' ? 'meetings' : e.source;
   const lanes = ['meetings', ...ORDER].filter(s => EV.some(e => laneOf(e) === s && !(e.meta||{}).ts_missing));
   const laneCol = s => s === 'meetings' ? col('m365') : col(s);
-  const laneLabel = s => s === 'meetings' ? 'Встречи' : (LABEL[s] || s);
+  const laneLabel = s => s === 'meetings' ? 'Meetings' : (LABEL[s] || s);
   const endH = START_H + (DAY1 - DAY0) / 36e5;
   const pts = EV.filter(e => inDay(e.ts));
   let h0 = Math.max(Math.floor(START_H), Math.min(8, ...pts.map(e => Math.floor(toH(e.ts)))));
@@ -314,12 +314,12 @@ function renderTable() {
   const rows = EV.filter(e => !state.off.has(e.source) && (!state.kind || e.kind === state.kind) &&
     (!state.q || `${e.title} ${e.body} ${(e.tags||[]).join(' ')} ${e.actor||''}`.toLowerCase().includes(state.q)))
     .sort((a, b) => (String(a[state.sort]) < String(b[state.sort]) ? -1 : String(a[state.sort]) > String(b[state.sort]) ? 1 : 0) * state.dir);
-  $('evcount').textContent = `${rows.length} из ${EV.length}`;
+  $('evcount').textContent = `${rows.length} of ${EV.length}`;
   $('tbody').innerHTML = rows.map(e => `<tr class="row" id="row-${esc(e.id)}" data-id="${esc(e.id)}">` +
     `<td class="tm">${hm(e.ts)}${e.end ? '–'+hm(e.end) : ''}</td>` +
     `<td><span class="dot" style="background:${col(e.source)}"></span> ${esc(LABEL[e.source]||e.source)}</td>` +
     `<td class="kind">${esc(e.kind)}</td>` +
-    `<td>${(e.meta||{}).via_agent ? `<span class="it-ws" style="margin:0 6px 0 0" title="${esc(e.meta.via_agent)}">🤖 через агента</span>` : ''}${(e.meta||{}).unread ? '<span class="it-ws" style="margin:0 6px 0 0">● не прочитано</span>' : ''}${e.kind === 'meeting' ? `<span class="it-ws" style="margin:0 6px 0 0">${esc(ATT[(e.meta||{}).attendance || 'unknown'])}</span>` : ''}${esc(e.title)}${e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ''}</td></tr>` +
+    `<td>${(e.meta||{}).via_agent ? `<span class="it-ws" style="margin:0 6px 0 0" title="${esc(e.meta.via_agent)}">🤖 via agent</span>` : ''}${(e.meta||{}).unread ? '<span class="it-ws" style="margin:0 6px 0 0">● unread</span>' : ''}${e.kind === 'meeting' ? `<span class="it-ws" style="margin:0 6px 0 0">${esc(ATT[(e.meta||{}).attendance || 'unknown'])}</span>` : ''}${esc(e.title)}${e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ''}</td></tr>` +
     (state.open.has(e.id) ? `<tr class="detail"><td colspan="4">${detail(e)}</td></tr>` : '')).join('');
 }
 $('tbody').addEventListener('click', ev => {
@@ -346,16 +346,16 @@ renderTable();
   const li = e => `<li><span class="tm">${hm(e.ts)}</span><span class="jump" data-id="${esc(e.id)}">${esc(e.actor ? e.actor + ': ' : '')}${esc(e.title)}</span>` +
     (e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener">↗</a>` : '') + `</li>`;
   $('broadcasts').innerHTML =
-    (rep.length ? `<div class="it-title">Я ответил (${rep.length}) — это моё время</div><ul class="evlist">${rep.map(li).join('')}</ul>` : '') +
-    `<details class="ev"${rep.length ? '' : ' open'}><summary>Без моего ответа: ${ign.length}</summary><ul class="evlist">${ign.map(li).join('')}</ul></details>`;
+    (rep.length ? `<div class="it-title">I replied (${rep.length}) — this is my time</div><ul class="evlist">${rep.map(li).join('')}</ul>` : '') +
+    `<details class="ev"${rep.length ? '' : ' open'}><summary>No reply from me: ${ign.length}</summary><ul class="evlist">${ign.map(li).join('')}</ul></details>`;
 })();
 
 // ---------- sources
-$('sources').innerHTML = D.sources.map(s => `<div><span class="dot" style="background:${col(s.source)}"></span> <b>${esc(LABEL[s.source]||s.source)}</b> — <span class="status-${s.status}">${s.status}</span> · ${s.n_events} событий · ${s.duration_s} c` +
+$('sources').innerHTML = D.sources.map(s => `<div><span class="dot" style="background:${col(s.source)}"></span> <b>${esc(LABEL[s.source]||s.source)}</b> — <span class="status-${s.status}">${s.status}</span> · ${s.n_events} events · ${s.duration_s} s` +
   s.warnings.map(w => w.startsWith('→') ? `<div class="warn fix">${esc(w)}</div>` : `<div class="warn">${esc(w.split('\n')[0])}</div>`).join('') + `</div>`).join('');
 const dropped = (S._meta && S._meta.dropped_evidence || []).length;
-$('foot').textContent = `Сгенерировано ${D.generated_at}. Сбор данных детерминированный; LLM использован только для саммари` +
-  (S._meta ? ` (${S._meta.model}, вход ${S._meta.input_chars} симв.${dropped ? `, отброшено ${dropped} несуществующих ссылок` : ''})` : '') + '.';
+$('foot').textContent = `Generated ${D.generated_at}. Data collection is deterministic; the LLM is used only for the summary` +
+  (S._meta ? ` (${S._meta.model}, input ${S._meta.input_chars} chars${dropped ? `, dropped ${dropped} links to unknown events` : ''})` : '') + '.';
 })();
 </script>
 </body>

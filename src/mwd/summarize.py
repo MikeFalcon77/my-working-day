@@ -1,4 +1,4 @@
-"""LLM stage: turns the deterministic event set into a structured Russian day summary."""
+"""LLM stage: turns the deterministic event set into a structured day summary (in the configured language)."""
 
 from __future__ import annotations
 
@@ -32,10 +32,10 @@ SCHEMA: dict[str, Any] = {
     "required": ["headline", "summary", "done", "in_progress", "workstreams", "meetings",
                  "communications", "insights", "tomorrow", "time_allocation"],
     "properties": {
-        "headline": {"type": "string", "description": "Одна фраза — главный итог дня"},
-        "summary": {"type": "string", "description": "2–4 коротких абзаца: как прошёл день"},
-        "done": {"type": "array", "items": _ITEM, "description": "Завершённые результаты"},
-        "in_progress": {"type": "array", "items": _ITEM, "description": "Начато/продвинуто, но не закрыто"},
+        "headline": {"type": "string", "description": "One sentence: the main result of the day"},
+        "summary": {"type": "string", "description": "2–4 short paragraphs: how the day went"},
+        "done": {"type": "array", "items": _ITEM, "description": "Finished results"},
+        "in_progress": {"type": "array", "items": _ITEM, "description": "Started or moved forward, but not finished"},
         "workstreams": {
             "type": "array",
             "items": {
@@ -63,7 +63,7 @@ SCHEMA: dict[str, Any] = {
                 },
             },
         },
-        "communications": {"type": "string", "description": "С кем и о чём шла переписка"},
+        "communications": {"type": "string", "description": "Who I talked or wrote to, and about what"},
         "insights": {
             "type": "array",
             "items": {
@@ -73,13 +73,13 @@ SCHEMA: dict[str, Any] = {
                 "properties": {
                     "type": {"type": "string", "enum": ["positive", "risk", "pattern", "suggestion"]},
                     "area": {"type": "string", "enum": ["work", "ai"],
-                             "description": "ai — про эффективность работы с AI-агентами (токены), work — остальное"},
+                             "description": "ai: how well AI agents were used (tokens); work: everything else"},
                     "title": {"type": "string"},
                     "details": {"type": "string"},
                 },
             },
         },
-        "tomorrow": {"type": "array", "items": _ITEM, "description": "Хвосты и следующие шаги"},
+        "tomorrow": {"type": "array", "items": _ITEM, "description": "Loose ends and next steps"},
         "time_allocation": {
             "type": "array",
             "items": {
@@ -92,78 +92,88 @@ SCHEMA: dict[str, Any] = {
     },
 }
 
-INSTRUCTIONS = """Ты — аналитик рабочего дня. Ниже — ДЕТЕРМИНИРОВАННО собранные события одного дня
-пользователя {name} ({email}) из Teams/Outlook, Jira, Confluence, GitHub, Bitbucket, Telegram и сессий
-AI-агентов Claude Code / Codex, плюс уже посчитанные метрики.
+INSTRUCTIONS = """You analyse a working day. Below are the events of one day of user {name} ({email}), collected
+DETERMINISTICALLY from Teams/Outlook, Jira, Confluence, GitHub, Bitbucket, Telegram and Claude Code / Codex
+AI agent sessions, plus metrics that are already computed.
 
-Задача: составь честный отчёт «что я делал и что сделал» за рабочий день {date}. Правила:
-- Рабочий день — интервал working_day (у меня он может заканчиваться после полуночи). Время с
-  пометкой (+1) — после полуночи, это продолжение ТОГО ЖЕ рабочего дня, а не начало следующего.
-  Длительность дня оценивай по first_activity…last_activity, не по календарным суткам.
-- Мой обычный рабочий режим: {usual_hours}. Это норма, не риск и не «длинный день»; в insights
-  отмечай только заметные отклонения от него (начал сильно раньше/закончил сильно позже обычного).
-- Пиши по-русски, кратко и конкретно; названия тикетов, PR, репозиториев — как в данных.
-- Опирайся ТОЛЬКО на события. Каждый пункт done/in_progress/tomorrow/meetings/workstreams должен
-  ссылаться на id событий в evidence. Не выдумывай id и факты; если вывод — гипотеза, так и скажи.
-- «Сделано» = есть признак завершения (merged/closed/resolved/отправлено/опубликовано, явный итог
-  в last_answer сессии). Иначе — «в процессе».
-- AI-сессии: user-промпты показывают, ЧТО пользователь делал руками агента; files_changed/links —
-  результат. Объединяй сессии и PR/тикеты в один поток работы, если это одна задача.
-- События с context_only=true, email_notification (автоматические письма) и входящие (email_received —
-  письма от людей, адресованные мне напрямую в To/CC; teams_received) — контекст, не мои действия.
-  email_received без моего ответа — кандидаты в «на завтра», если требуют реакции.
-  email_notification (Workday, Jira, Bitbucket, HelpDesk…) НЕ превращай в «на завтра»/«ответить»:
-  такие задачи часто закрываются кнопкой в боте Teams или в UI системы, и этого в данных не видно.
-  email_received с unread=true — я его не открывал: время на него не тратил, не включай в
-  коммуникации/time_allocation; если письмо от человека и похоже, что ждёт ответа, — в «на завтра».
-- teams_broadcast — объявления «всем» (@everyone, «коллеги, …»), на которые я НЕ отвечал: не моё время,
-  не включай их в time_allocation и в «сделано»; упомяни в communications одной фразой, только если
-  они важны (инцидент, блокер). broadcast=replied — я ответил в этом треде: это мой разговор.
-- Время на коммуникации оценивай только по моим сообщениям/письмам и тредам, где я отвечал.
-- Jira: мои действия — только jira_change (я сам изменил поля/статус; status_change=true — сменил
-  статус) и jira_comment (мой комментарий). jira_activity — изменили другие (контекст, не «сделано»).
-  Не пиши «закрыл/обновил тикет», если нет моего jira_change.
-- via_agent — комментарий/ревью/изменение опубликовал мой AI-агент из указанной сессии (это всё равно моё
-  действие; в выводах можно отметить долю работы, сделанной через агентов).
-- Браузер: jira_view / confluence_view / bb_pr_view / gh_view — я открывал страницу; dwell_min —
-  оценка времени на странице (до следующего перехода, максимум 15 мин). Просмотр ≠ изменение.
-- Встречи: поле attendance. attended — я был в звонке Teams (call_minutes — фактическая длительность
-  звонка); not_attended — меня не было в участниках; unknown — не проверить (Zoom, звонок не найден).
-  Не утверждай, что я был на встрече с attendance=unknown; пиши «по календарю». takeaway — только
-  если есть подтверждение в переписке, иначе пусто.
-- time_allocation: оценка в минутах по категориям (встречи, код/AI-агенты, ревью, коммуникации,
-  документация, …), согласуй с метриками: meeting_minutes — подтверждённые встречи,
-  meeting_minutes_unknown — встречи без подтверждения (не считай их целиком), ai_minutes.
-  Сумма time_allocation не должна заметно превышать active_minutes (детерминированное активное время)
-  без явной причины — параллельная работа (агент + встреча) считается один раз.
-- «Сделано» — только то, что подтверждено МОИМИ событиями (не context_only): мой merge/открытие PR,
-  мой коммит, мой jira_change/comment, моё сообщение. Если PR смержил кто-то другой — это контекст.
-- В meetings у каждой встречи укажи статус: был (attended), не был (not_attended), не проверить
-  (unknown, Zoom), ещё не прошла (в будущем относительно времени сбора).
-- insights: 3–6 наблюдений — фрагментация, переключения контекста, блокеры, что ускорило/замедлило,
-  конкретные предложения (area=work).
-- Эффективность AI-агентов (если в metrics есть ai_usage): ещё 1–3 пункта insights с area=ai —
-  highlights (positive) и lowlights (risk), при необходимости один suggestion. Только по цифрам и
-  сигналам из ai_usage, каждую цифру называй (≈ токенов, %, число вызовов). Как читать:
-  weighted — «взвешенные токены» ≈ стоимость в input-токенах (чтение кэша дёшево, запись и вывод
-  дороги); by_activity — на что ушла стоимость (каждый шаг агента заново читает весь контекст);
-  new_context — что раздувало контекст (выдачи инструментов, мои промпты, ответы модели, пересборка
-  кэша после паузы/смены модели, компакция); sessions — стоимость и результат каждой сессии (files,
-  writes, links); signals — кандидаты в потери: cache_rebuild (пауза дольше TTL или смена модели —
-  кэш собирается заново), big_context (шаги при огромном контексте), big_result (огромная выдача
-  инструмента), repeat_read/repeat_cmd (повторы), error_streak, compaction, interrupt, no_outcome
-  (дорогая сессия без видимого результата — может быть исследованием, не называй её бесполезной).
-  Сессии называй по заголовку (title из ai_usage.sessions), не по id. Каждый сигнал относится только
-  к своей сессии (session/session_title) — не приписывай сигналы одной сессии другой; суммы по дню
-  (new_context, by_activity) — за все сессии, не за одну. weighted сессии включает её сабагентов
-  (subagents_weighted); доля из сигнала big_context — от основного потока без сабагентов, так и пиши.
-  top_prompts: стоимость промпта = всё, что агент делал от from до until (до следующего моего
-  промпта); если интервал длинный — это автономная работа агента, а не один дорогой вопрос.
-  Хорошо: высокий cache_hit, результат (PR, коммиты, файлы) при умеренной стоимости, сабагенты для
-  разведки вместо роста основного контекста. Советы — конкретные и проверяемые: новая сессия/«/clear»
-  между независимыми задачами, не держать контекст > 200k, читать файлы фрагментами, ограничивать
-  вывод тестов/логов, не переключать модель посреди задачи, не делать долгих пауз посреди сессии.
+Task: write an honest report "what I did and what I got done" for the working day {date}. Rules:
+- Write all text in {language}. Be short and concrete; keep names of tickets, PRs and repositories as in the data.
+- The working day is the working_day interval (it may end after midnight). A time marked (+1) is after
+  midnight: it is part of the SAME working day, not the start of the next one.
+  Judge the length of the day by first_activity…last_activity, not by the calendar day.
+- My usual working hours: {usual_hours}. This is normal, not a risk and not a "long day"; in insights
+  mention only clear deviations from it (started much earlier / finished much later than usual).
+- Use ONLY the events. Every item in done/in_progress/tomorrow/meetings/workstreams must point to
+  event ids in evidence. Do not invent ids or facts; if a conclusion is a guess, say so.
+- "Done" = there is a sign it is finished (merged/closed/resolved/sent/published, a clear result
+  in the session's last_answer). Otherwise it is "in progress".
+- AI sessions: user prompts show WHAT the user did through the agent; files_changed/links are the
+  result. Merge sessions and PRs/tickets into one workstream if they are the same task.
+- Events with context_only=true, email_notification (automated emails) and incoming messages
+  (email_received: emails from people sent to me directly in To/CC; teams_received) are context, not my actions.
+  email_received with no reply from me may go to "tomorrow" if it needs a reaction.
+  Do NOT turn email_notification (Workday, Jira, Bitbucket, HelpDesk…) into "tomorrow"/"reply" items:
+  such tasks are often closed with a button in a Teams bot or in the system's UI, and the data does not show that.
+  email_received with unread=true: I did not open it, so I spent no time on it; do not include it in
+  communications/time_allocation; if it is from a person and seems to wait for a reply, put it in "tomorrow".
+- teams_broadcast: announcements to everyone (@everyone, "hi all, …") that I did NOT reply to. Not my time:
+  do not include them in time_allocation or in "done"; mention them in communications in one sentence only if
+  they matter (incident, blocker). broadcast=replied: I replied in that thread, so it is my conversation.
+- Estimate communication time only from my own messages/emails and threads where I replied.
+- Jira: my actions are only jira_change (I changed fields/status myself; status_change=true means I changed
+  the status) and jira_comment (my comment). jira_activity means others changed it (context, not "done").
+  Do not write "closed/updated the ticket" without a jira_change from me.
+- via_agent: the comment/review/change was posted by my AI agent from the given session (it is still my
+  action; in insights you may note the share of work done through agents).
+- Browser: jira_view / confluence_view / bb_pr_view / gh_view mean I opened the page; dwell_min is an
+  estimate of time on the page (until the next page, 15 min max). Viewing is not changing.
+- Meetings: the attendance field. attended: I was in the Teams call (call_minutes is the real length of
+  the call); not_attended: I was not among the participants; unknown: can't check (Zoom, call not found).
+  Do not claim I was at a meeting with attendance=unknown; write "per calendar". takeaway only
+  if the messages confirm it, otherwise leave it empty.
+- time_allocation: minutes per category (meetings, code/AI agents, review, communication,
+  documentation, …); keep it consistent with the metrics: meeting_minutes = confirmed meetings,
+  meeting_minutes_unknown = unconfirmed meetings (do not count them in full), ai_minutes.
+  The time_allocation total should not be much higher than active_minutes (deterministic active time)
+  without a clear reason; parallel work (agent + meeting) counts once.
+- "Done" is only what MY events confirm (not context_only): my merge/opened PR,
+  my commit, my jira_change/comment, my message. If someone else merged a PR, it is context.
+- In meetings give each meeting a status: attended, not attended (not_attended), can't check
+  (unknown, Zoom), not yet happened (in the future relative to collection time).
+- insights: 3–6 observations: fragmentation, context switches, blockers, what sped things up or slowed
+  them down, concrete suggestions (area=work).
+- AI agent efficiency (if metrics has ai_usage): 1–3 more insights with area=ai:
+  highlights (positive) and lowlights (risk), and one suggestion if needed. Use only the numbers and
+  signals from ai_usage, and name every number (≈ tokens, %, number of calls). How to read it:
+  weighted: "weighted tokens" ≈ cost in input tokens (cache reads are cheap, cache writes and output
+  are expensive); by_activity: what the cost went to (each agent step re-reads the whole context);
+  new_context: what grew the context (tool outputs, my prompts, model answers, cache rebuild
+  after a pause/model change, compaction); sessions: cost and result of each session (files,
+  writes, links); signals: possible waste: cache_rebuild (pause longer than the TTL or model change,
+  so the cache is built again), big_context (steps with a huge context), big_result (huge tool
+  output), repeat_read/repeat_cmd (repeats), error_streak, compaction, interrupt, no_outcome
+  (expensive session with no visible result; it may be research, do not call it useless).
+  Name sessions by their title (title from ai_usage.sessions), not by id. Each signal belongs only
+  to its own session (session/session_title); do not give one session's signals to another. Day totals
+  (new_context, by_activity) are for all sessions, not one. A session's weighted includes its subagents
+  (subagents_weighted); the share in a big_context signal is for the main thread without subagents, say so.
+  top_prompts: a prompt's cost = everything the agent did from "from" to "until" (until my next
+  prompt); if the interval is long, it is autonomous agent work, not one expensive question.
+  Good signs: high cache_hit, a result (PR, commits, files) at moderate cost, subagents for
+  exploration instead of growing the main context. Advice must be concrete and checkable: a new session or "/clear"
+  between unrelated tasks, keep the context under 200k, read files in parts, limit
+  test/log output, do not switch the model in the middle of a task, avoid long pauses inside a session.
 """
+
+
+LANGUAGES = {"en": "English", "ru": "Russian", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
+             "pt": "Portuguese", "nl": "Dutch", "pl": "Polish", "uk": "Ukrainian"}
+
+
+def summary_language(cfg: dict[str, Any]) -> str:
+    """Language name for the LLM prompt from llm.language (personal.yaml report.language); default English."""
+    code = str((cfg.get("llm") or {}).get("language") or "en").strip()
+    return LANGUAGES.get(code.lower(), code)
 
 
 def _hm(iso: str, day_iso: str) -> str:
@@ -247,7 +257,7 @@ def run_claude(prompt: str, data: str, llm: dict[str, Any], schema: dict[str, An
     ]
     with tempfile.TemporaryDirectory(prefix="mwd-sum-") as cwd:
         try:
-            proc = subprocess.run(cmd, input=f"{prompt}\n\nДАННЫЕ:\n{data}", capture_output=True, text=True,
+            proc = subprocess.run(cmd, input=f"{prompt}\n\nDATA:\n{data}", capture_output=True, text=True,
                                   timeout=int(llm.get("timeout_s", 900)), cwd=cwd)
         finally:
             cleanup_claude_project(cwd)
@@ -280,7 +290,7 @@ def run_codex(prompt: str, data: str, llm: dict[str, Any], schema: dict[str, Any
             "-o", str(out_p),
             "-",
         ]
-        proc = subprocess.run(cmd, input=f"{prompt}\n\nДАННЫЕ:\n{data}", capture_output=True, text=True,
+        proc = subprocess.run(cmd, input=f"{prompt}\n\nDATA:\n{data}", capture_output=True, text=True,
                               timeout=int(llm.get("timeout_s", 900)), cwd=cwd)
         if proc.returncode != 0 or not out_p.exists():
             raise RuntimeError(f"codex failed: {proc.stderr.strip()[-500:]}")
@@ -313,7 +323,8 @@ def summarize(day: Day, events: list[Event], stats: dict[str, Any], sources: dic
     backend = backend or llm["backend"]
     data = build_input(day, events, stats, sources, int(llm["max_input_chars"]))
     prompt = INSTRUCTIONS.format(name=cfg["identity"]["name"], email=cfg["identity"]["email"], date=day.iso,
-                                 usual_hours=cfg["identity"].get("usual_hours") or "не указан")
+                                 usual_hours=cfg["identity"].get("usual_hours") or "not set",
+                                 language=summary_language(cfg))
     if backend == "claude":
         summary = run_claude(prompt, data, llm)
         model = f"{llm['claude_model']} (effort {llm['claude_effort']})"
@@ -351,7 +362,7 @@ _P_ITEM = {
         "title": {"type": "string"},
         "details": {"type": "string"},
         "evidence": {"type": "array", "items": {"type": "string"},
-                     "description": "Ключи сущностей (gh:…, jira:…, bb:…, meeting:…) и/или даты YYYY-MM-DD"},
+                     "description": "Item keys (gh:…, jira:…, bb:…, meeting:…) and/or dates YYYY-MM-DD"},
     },
 }
 PERIOD_SCHEMA: dict[str, Any] = {
@@ -359,11 +370,11 @@ PERIOD_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
     "required": ["headline", "summary", "highlights", "trends", "stuck", "insights", "next_focus"],
     "properties": {
-        "headline": {"type": "string", "description": "Одна фраза — главный итог периода"},
-        "summary": {"type": "string", "description": "2–4 коротких абзаца: как прошёл период"},
-        "highlights": {"type": "array", "items": _P_ITEM, "description": "Главные результаты периода"},
-        "trends": {"type": "array", "items": _P_ITEM, "description": "Как менялась нагрузка и характер работы"},
-        "stuck": {"type": "array", "items": _P_ITEM, "description": "Что тянется/застряло/ждёт"},
+        "headline": {"type": "string", "description": "One sentence: the main result of the period"},
+        "summary": {"type": "string", "description": "2–4 short paragraphs: how the period went"},
+        "highlights": {"type": "array", "items": _P_ITEM, "description": "Main results of the period"},
+        "trends": {"type": "array", "items": _P_ITEM, "description": "How the workload and the kind of work changed"},
+        "stuck": {"type": "array", "items": _P_ITEM, "description": "What is dragging on, stuck or waiting"},
         "insights": {
             "type": "array",
             "items": {
@@ -373,36 +384,36 @@ PERIOD_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "type": {"type": "string", "enum": ["positive", "risk", "pattern", "suggestion"]},
                     "area": {"type": "string", "enum": ["work", "ai"],
-                             "description": "ai — про эффективность работы с AI-агентами (токены), work — остальное"},
+                             "description": "ai: how well AI agents were used (tokens); work: everything else"},
                     "title": {"type": "string"},
                     "details": {"type": "string"},
                 },
             },
         },
-        "next_focus": {"type": "array", "items": _P_ITEM, "description": "На чём сфокусироваться дальше"},
+        "next_focus": {"type": "array", "items": _P_ITEM, "description": "What to focus on next"},
     },
 }
 
-PERIOD_INSTRUCTIONS = """Ты — аналитик рабочего периода ({label}) пользователя {name} ({email}).
-Ниже — ДЕТЕРМИНИРОВАННО посчитанные агрегаты по дням, рабочие сущности (PR, issues, Jira-задачи) с
-днями касания, статусами и связями, серии встреч, «хвосты» и заголовки дневных саммари.
+PERIOD_INSTRUCTIONS = """You analyse a working period ({label}) of user {name} ({email}).
+Below are DETERMINISTICALLY computed per-day totals, work items (PRs, issues, Jira issues) with
+the days they were touched, statuses and links, meeting series, loose ends and the headlines of the daily summaries.
 
-Правила:
-- Пиши по-русски, кратко и конкретно. Ничего не выдумывай: только то, что есть в данных.
-- Все цифры бери из данных как есть, не пересчитывай. Дни без данных — это «нет данных», не ноль.
-- evidence — только ключи сущностей из данных (gh:…, bb:…, jira:…, meeting:…) или даты YYYY-MM-DD.
-- «Сделано» = merged/closed по статусу или явно из дневных саммари. Открытый PR — не результат.
-- act = мои действия, view = просмотры в браузере, ctx = чужая активность. Сущность только с view —
-  это чтение, не работа над ней.
-- trends: сравнивай дни внутри периода и средние с предыдущим периодом (delta_pct), если он есть.
-- stuck: мои открытые PR и задачи с idle_days ≥ 2, длинные lifetime_days без закрытия.
-- Обычный режим работы: {usual_hours}; отмечай только отклонения от него. Рабочий день может
-  заканчиваться после полуночи (часы > 24 в window — это ночь следующего календарного дня).
-- insights: area=work — про работу; если есть ai_usage — ещё 1–3 пункта area=ai: highlights/lowlights
-  эффективности AI-агентов только по его цифрам (weighted — взвешенные токены ≈ стоимость в
-  input-токенах; by_activity — на что ушла стоимость; by_project; subagents; signals — сколько раз
-  за период: cache_rebuild, big_context, big_result, repeat_*, compaction, no_outcome; top_sessions —
-  самые дорогие сессии и их результат). Тренд ai_weighted/ai_cache_hit — в trends, если заметен.
+Rules:
+- Write all text in {language}. Be short and concrete. Do not invent anything: use only what is in the data.
+- Take all numbers from the data as they are, do not recompute them. Days without data mean "no data", not zero.
+- evidence: only item keys from the data (gh:…, bb:…, jira:…, meeting:…) or dates YYYY-MM-DD.
+- "Done" = merged/closed by status, or clearly stated in the daily summaries. An open PR is not a result.
+- act = my actions, view = views in the browser, ctx = activity by others. An item with only view
+  is reading, not working on it.
+- trends: compare days inside the period, and averages with the previous period (delta_pct) if there is one.
+- stuck: my open PRs and issues with idle_days ≥ 2, long lifetime_days without closing.
+- Usual working hours: {usual_hours}; mention only deviations from them. A working day may
+  end after midnight (hours > 24 in window are the night of the next calendar day).
+- insights: area=work is about the work; if there is ai_usage, add 1–3 items with area=ai: highlights/lowlights
+  of AI agent efficiency, only from its numbers (weighted: weighted tokens ≈ cost in
+  input tokens; by_activity: what the cost went to; by_project; subagents; signals: how many times
+  in the period: cache_rebuild, big_context, big_result, repeat_*, compaction, no_outcome; top_sessions:
+  the most expensive sessions and their result). Put the ai_weighted/ai_cache_hit trend in trends if it is clear.
 """
 
 
@@ -441,7 +452,8 @@ def summarize_period(p: dict[str, Any], cfg: dict[str, Any], backend: str | None
     backend = backend or llm["backend"]
     data = build_period_input(p, int(llm["max_input_chars"]))
     prompt = PERIOD_INSTRUCTIONS.format(label=p["label"], name=cfg["identity"]["name"], email=cfg["identity"]["email"],
-                                        usual_hours=cfg["identity"].get("usual_hours") or "не указан")
+                                        usual_hours=cfg["identity"].get("usual_hours") or "not set",
+                                        language=summary_language(cfg))
     if backend == "claude":
         out = run_claude(prompt, data, llm, PERIOD_SCHEMA)
         model = f"{llm['claude_model']} (effort {llm['claude_effort']})"

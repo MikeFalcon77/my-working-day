@@ -19,10 +19,10 @@ from .models import clip
 from .timeutil import to_local_iso
 
 EXPLORE, EDIT, TEST, VCS, SHELL, WEB, AGENT, SERVICE, ANSWER = (
-    "исследование", "правка", "тесты/сборка", "git/PR", "команды", "веб", "сабагенты", "служебное",
-    "ответ/рассуждение")
+    "exploring", "editing", "tests/build", "git/PR", "commands", "web", "subagents", "service",
+    "answer/thinking")
 REBUILD, COMPACT, START, PROMPTS, ANSWERS, OTHER = (
-    "пересборка кэша", "компакция", "старт сессии", "мои промпты", "ответы модели", "прочее")
+    "cache rebuild", "compaction", "session start", "my prompts", "model answers", "other")
 
 READ_TOOLS = {"Read", "Grep", "Glob", "LS", "NotebookRead", "read_file", "list_dir", "grep_files", "view_image"}
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"}
@@ -265,9 +265,9 @@ def new_context(u: Usage, min_rebuild: int = 20000) -> tuple[dict[str, float], l
                 out[REBUILD] += new
                 pause = (c.ts - prev.ts).total_seconds() / 60
                 ttl = 60 if prev.cache_write_1h or c.cache_write_1h else 5
-                why = (f"пауза {round(pause)} мин > TTL кэша {ttl} мин" if pause >= ttl
-                       else f"смена модели {prev.model} → {c.model}" if prev.model and c.model and prev.model != c.model
-                       else "без паузы: изменилось начало контекста (инструменты/настройки/сабагент)")
+                why = (f"pause {round(pause)} min > cache TTL {ttl} min" if pause >= ttl
+                       else f"model changed {prev.model} → {c.model}" if prev.model and c.model and prev.model != c.model
+                       else "no pause: start of context changed (tools/settings/subagent)")
                 rebuilds.append((c.ts, c.cache_write, pause, why))
             continue
         parts: dict[str, float] = defaultdict(float)
@@ -303,8 +303,8 @@ def _signals(u: Usage, ai: dict[str, Any], w: dict[str, float]) -> list[dict[str
     if big:
         total = sum(weigh(c, w) for c in u.calls) or 1
         sig.append({"kind": "big_context", "ts": to_local_iso(big[0].ts), "n": len(big),
-                    "label": f"{len(big)} из {len(u.calls)} шагов основного потока (без сабагентов) при контексте "
-                             f"> {big_ctx // 1000}k — {round(sum(weigh(c, w) for c in big) / total * 100)}% его стоимости"})
+                    "label": f"{len(big)} of {len(u.calls)} main-thread steps (without subagents) with context "
+                             f"> {big_ctx // 1000}k — {round(sum(weigh(c, w) for c in big) / total * 100)}% of its cost"})
     for path, n in u.reads.most_common():
         if n < repeat_n:
             break
@@ -320,12 +320,12 @@ def _signals(u: Usage, ai: dict[str, Any], w: dict[str, float]) -> list[dict[str
         if streak > best:
             best, best_ts = streak, r.ts
     if best >= repeat_n:
-        sig.append({"kind": "error_streak", "ts": to_local_iso(best_ts), "n": best, "label": "ошибок инструментов подряд"})
+        sig.append({"kind": "error_streak", "ts": to_local_iso(best_ts), "n": best, "label": "tool errors in a row"})
     if u.compactions:
-        sig.append({"kind": "compaction", "ts": None, "n": u.compactions, "label": "контекст сжимался"})
+        sig.append({"kind": "compaction", "ts": None, "n": u.compactions, "label": "context was compacted"})
     if u.interrupts or u.rejections:
         sig.append({"kind": "interrupt", "ts": None, "n": u.interrupts + u.rejections,
-                    "label": f"прервал {u.interrupts}, отклонил действий {u.rejections}"})
+                    "label": f"interrupted {u.interrupts}, rejected actions {u.rejections}"})
     # Several of a kind: keep the 3 largest.
     kept: dict[str, int] = defaultdict(int)
     out = []
@@ -475,7 +475,7 @@ def aggregate_day(events: list[Any]) -> dict[str, Any] | None:
     heavy = sorted(r["weighted"] for r in rows)[len(rows) // 2] if rows else 0  # median session
     for r in rows:
         if r["no_outcome"] and r["weighted"] > heavy:
-            signals.append({"kind": "no_outcome", "ts": None, "n": r["weighted"], "label": "сессия без изменённых файлов, PR и записей",
+            signals.append({"kind": "no_outcome", "ts": None, "n": r["weighted"], "label": "session with no changed files, PRs or writes",
                             "session": r["id"], "session_title": r["title"]})
     return {
         **{k: tot[k] for k in sum_keys},

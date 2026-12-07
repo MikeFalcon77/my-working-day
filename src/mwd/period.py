@@ -13,25 +13,25 @@ from .store import Store
 
 # Daily metrics taken from each day's stats.json, in display order.
 METRICS = [
-    ("active_minutes", "Активное время", "min"),
-    ("meeting_minutes", "Встречи (факт)", "min"),
-    ("ai_minutes", "AI-сессии", "min"),
-    ("messages_sent", "Сообщения", "n"),
-    ("pr_actions", "Действия в PR", "n"),
-    ("own_pr_actions", "…в своих PR", "n"),
-    ("review_actions", "…в чужих PR", "n"),
-    ("writes_via_agent", "Через агента", "n"),
-    ("context_switches", "Переключения", "n"),
-    ("ai_weighted", "AI-токены (взвеш.)", "tok"),
-    ("ai_cache_hit", "AI: кэш-хит", "pct"),
+    ("active_minutes", "Active time", "min"),
+    ("meeting_minutes", "Meetings (actual)", "min"),
+    ("ai_minutes", "AI sessions", "min"),
+    ("messages_sent", "Messages", "n"),
+    ("pr_actions", "PR actions", "n"),
+    ("own_pr_actions", "…in my PRs", "n"),
+    ("review_actions", "…in others' PRs", "n"),
+    ("writes_via_agent", "Via agent", "n"),
+    ("context_switches", "Context switches", "n"),
+    ("ai_weighted", "AI tokens (weighted)", "tok"),
+    ("ai_cache_hit", "AI: cache hit", "pct"),
 ]
 WORK_TYPES = ("gh_pr", "gh_issue", "bb_pr", "jira")
 CLOSED_PR = {"merged", "closed", "declined"}
 CLOSED_JIRA = {"closed", "done", "resolved", "cancelled", "canceled", "rejected", "released", "verified",
                "won't do", "won't fix", "duplicate"}
-WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
-MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь",
-          "ноябрь", "декабрь"]
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December"]
 
 
 @dataclass(frozen=True)
@@ -61,7 +61,7 @@ def week_of(d: date) -> Period:
     start = d - timedelta(days=d.weekday())
     y, w, _ = start.isocalendar()
     end = start + timedelta(days=6)
-    return Period(f"week-{y}-W{w:02d}", "week", f"Неделя {w} · {start:%d.%m}–{end:%d.%m.%Y}", start, end)
+    return Period(f"week-{y}-W{w:02d}", "week", f"Week {w} · {start:%d.%m}–{end:%d.%m.%Y}", start, end)
 
 
 def month_of(d: date) -> Period:

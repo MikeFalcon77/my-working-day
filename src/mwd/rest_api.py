@@ -69,11 +69,11 @@ class Http:
         token_env, user_env = env_names(source, src)
         token, user = os.environ.get(token_env, ""), os.environ.get(user_env, "")
         if not token:
-            raise RestError(f"нет токена: переменная {token_env} (в ~/.config/mwd/.env)")
+            raise RestError(f"no token: variable {token_env} (in ~/.config/mwd/.env)")
         mode = auth_mode(src)
         if mode == "basic":
             if not user:
-                raise RestError(f"нет логина для basic-авторизации: переменная {user_env}")
+                raise RestError(f"no login for basic auth: variable {user_env}")
             self.auth = "Basic " + base64.b64encode(f"{user}:{token}".encode()).decode()
         else:
             self.auth = f"Bearer {token}"
@@ -94,16 +94,16 @@ class Http:
                     delay = float(e.headers.get("Retry-After") or self.backoff * (attempt + 1))
                     time.sleep(min(delay, 60))
                     continue
-                hint = {401: " — неверный или просроченный токен", 403: " — нет прав"}.get(e.code, "")
+                hint = {401: " — wrong or expired token", 403: " — no permission"}.get(e.code, "")
                 raise RestError(f"HTTP {e.code} {path}{hint}: {text}", e.code) from e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 if attempt < self.retries:
                     time.sleep(self.backoff * (attempt + 1))
                     continue
                 reason = getattr(e, "reason", e)
-                raise RestError(f"{self.base}: нет соединения ({reason})") from e
+                raise RestError(f"{self.base}: no connection ({reason})") from e
             except json.JSONDecodeError as e:
-                raise RestError(f"{path}: ответ не JSON (не тот адрес?)") from e
+                raise RestError(f"{path}: response is not JSON (wrong address?)") from e
         raise RestError(f"{path}: retries exhausted")  # pragma: no cover
 
 
@@ -269,7 +269,7 @@ class BitbucketServerAPI(RestAPI):
     def whoami(self) -> dict[str, Any]:
         name = (self.http.get("/plugins/servlet/applinks/whoami", raw=True) or "").strip()
         if not name:
-            raise RestError("Bitbucket: токен не принят (whoami пуст)", 401)
+            raise RestError("Bitbucket: token not accepted (whoami is empty)", 401)
         return {"id": name, "name": name}
 
     @staticmethod
@@ -395,4 +395,4 @@ def make_api(source: str, src: dict[str, Any], fetcher: dict[str, Any] | None = 
         return ConfluenceAPI(src, fetcher)
     if source == "bitbucket":
         return (BitbucketCloudAPI if flavor_of(src) == "cloud" else BitbucketServerAPI)(src, fetcher)
-    raise RestError(f"{source}: прямой API не поддерживается (только jira, confluence, bitbucket)")
+    raise RestError(f"{source}: direct API is not supported (only jira, confluence, bitbucket)")

@@ -22,7 +22,7 @@ claude_model = "claude-sonnet-5-5"
 claude_effort = "high"
 codex_model = "gpt-6-luna"
 codex_effort = "high"
-language = "ru"
+language = "en"
 max_input_chars = 180000
 timeout_s = 900
 
@@ -143,6 +143,7 @@ broadcast_patterns = [
   "@(everyone|all|channel|here|team)\\b",
   "everyone",
   "^\\s*(hi |hello |dear )?(all|everyone|colleagues|team|folks|guys)\\b",
+  # Russian-language greetings ("colleagues", "everyone", "friends", "team") — match real messages, keep as is.
   "(^|\\W)(коллеги|всем|всех|друзья|команда)(\\W|$)",
 ]
 
@@ -164,6 +165,7 @@ paginate = "offset"
 kind = "email_sent"
 map = { id = ["id"], title = ["subject"], ts = ["sentDateTime", "receivedDateTime"], url = ["webLink"], actor = ["senderName"], body = ["summary"] }
 meta = ["recipients", "hasAttachments"]
+# Russian words in the patterns below match Russian-language Outlook subjects/bodies — keep as is.
 reclassify = [
   { field = "subject", match = "^(Accepted|Declined|Tentative|Принято|Отклонено|Под вопросом|Canceled|Отменено):", kind = "email_calendar_reply", context_only = true },
 ]
@@ -183,6 +185,8 @@ meta = ["sender", "isRead", "importance", "hasAttachments"]
 skip_if_self = "sender"   # my own mail is already in mail_sent
 reclassify = [
   { field = "sender", match = "^(no-?reply|noreply|do-?not-?reply|notifications?@|mailer|jira@|confluence@|bitbucket@|jenkins@|helpdesk|servicedesk|calendar-notification)|@(github\\.com|atlassian\\.net|zoom\\.us)$", kind = "email_notification", context_only = true },
+  # Company-specific automated senders (HR/ITSM/monitoring tools, service accounts): personal.yaml mail.automated_senders,
+  # e.g. ["svc_", "workday.com", "service-now.com"].
   { field = "subject", match = "^(Accepted|Declined|Tentative|Принято|Отклонено|Под вопросом):", kind = "email_notification", context_only = true },
   # Meeting invitations (body is just the Teams/Zoom join block) are calendar, not correspondence.
   { field = "summary", match = "(Microsoft Teams (Need help|meeting)|Join the meeting now|Meeting ID:|Присоединиться к собранию|zoom\\.us/j/)", kind = "email_invite", context_only = true },

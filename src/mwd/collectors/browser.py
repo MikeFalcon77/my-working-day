@@ -115,7 +115,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             kind=rule["kind"],
             ts=to_local_iso(s["start"]),
             end=to_local_iso(s["end"]),
-            title=f"{rule.get('label', 'открыл')}: {clip(s['title'] or s['ident'], 140)}",
+            title=f"{rule.get('label', 'opened')}: {clip(s['title'] or s['ident'], 140)}",
             url=s["url"],
             tags=[s["ident"]] if rule["kind"] == "jira_view" else [],
             meta={"page": s["ident"], "dwell_min": minutes, "site": rule.get("site")},

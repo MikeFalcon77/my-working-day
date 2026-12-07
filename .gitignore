@@ -8,3 +8,5 @@ reports/
 *.session
 personal.yaml
 .DS_Store
+dist/
+.pytest_cache/

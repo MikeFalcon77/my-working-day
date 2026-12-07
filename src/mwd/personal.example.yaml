@@ -1,58 +1,58 @@
-# Личные настройки mwd. Проще всего создать командой `mwd init` (спросит и заполнит сам),
-# либо скопировать в ~/.config/mwd/personal.yaml и заполнить вручную.
-# Порядок применения: default_config.toml < config.toml < personal.yaml
+# Personal settings for mwd. The easiest way to create this file is `mwd init` (it asks and fills it in),
+# or copy it to ~/.config/mwd/personal.yaml and fill it in by hand.
+# Order of precedence: default_config.toml < config.toml < personal.yaml
 
 me:
-  name: Ivan Ivanov                       # как в Teams/Outlook (по нему узнаём мои сообщения)
-  email: Ivan.Ivanov@example.com          # рабочая почта (адресат писем, отправитель в Teams)
-  github: ivanivanov                      # логин GitHub
-  git_author_pattern: 'ivanivanov|ivan\.ivanov@example\.com'   # regex по «Имя <email>» автора коммита
-  timezone: Europe/Berlin                 # границы дня; по умолчанию — системная зона
-  day_starts_at: "05:00"                  # когда начинается рабочий день: работа до 05:00 — это ещё вчера
-  usual_hours: "10:00–19:00"              # обычный режим; выводы отмечают только отклонения от него
+  name: Ivan Ivanov                       # as in Teams/Outlook (used to find my messages)
+  email: Ivan.Ivanov@example.com          # work email (mail recipient, sender in Teams)
+  github: ivanivanov                      # GitHub login
+  git_author_pattern: 'ivanivanov|ivan\.ivanov@example\.com'   # regex on the commit author "Name <email>"
+  timezone: Europe/Berlin                 # day boundaries; default is the system time zone
+  day_starts_at: "05:00"                  # when the working day starts: work before 05:00 still counts as yesterday
+  usual_hours: "10:00–19:00"              # usual working hours; insights only point out deviations from them
 
 report:
-  language: ru
+  language: en                            # language of the LLM summary; other languages work too, e.g. ru
   llm: claude                             # claude | codex | none
-  # dir: ~/.local/share/mwd/reports       # куда класть HTML-отчёты
-  # data_dir: ~/.local/share/mwd/data     # кэш сырых данных
-  # db: ~/.local/share/mwd/data/mwd.db     # история (SQLite); по умолчанию <data_dir>/mwd.db
+  # dir: ~/.local/share/mwd/reports       # where to put HTML reports
+  # data_dir: ~/.local/share/mwd/data     # cache of raw data
+  # db: ~/.local/share/mwd/data/mwd.db     # history (SQLite); default is <data_dir>/mwd.db
 
-sources:                                  # true — включён, false — выключен
+sources:                                  # true = on, false = off
   claude_code: true
   codex: true
   git: true
   github: true
   browser: true
   m365: true
-  jira: true                              # адреса и способ доступа — в блоках jira/confluence/bitbucket ниже
+  jira: true                              # server addresses and access method are in the jira/confluence/bitbucket blocks below
   confluence: true
   bitbucket: true
   telegram: false
   discord: false
 
 git:
-  roots: [~/projects]                     # где искать локальные репозитории (глубина 2)
+  roots: [~/projects]                     # where to look for local repositories (depth 2)
 
 github:
-  search_extra: ""                        # доп. квалификаторы поиска, напр. "org:myorg"
-  orgs_in_browser: [myorg]                # чьи PR/issues считаются рабочими в истории браузера
+  search_extra: ""                        # extra search qualifiers, e.g. "org:myorg"
+  orgs_in_browser: [myorg]                # whose PRs/issues count as work in browser history
 
-# Jira / Confluence / Bitbucket. Доступ:
-#   access: api — прямой REST API. Токен — в ~/.config/mwd/.env (не здесь!):
-#                 MWD_JIRA_TOKEN / MWD_CONFLUENCE_TOKEN / MWD_BITBUCKET_TOKEN, а для auth: basic ещё
-#                 MWD_JIRA_USER / … (e-mail или логин). Cloud: e-mail + API token; Server/DC: personal access token.
-#   access: mcp — через MCP-сервер (инструменты в стиле mcp-atlassian), вызовы идут через Claude Code.
-# auth и flavor можно не указывать: *.atlassian.net и bitbucket.org — cloud/basic, остальное — server/bearer.
-# vpn: true — сервер доступен только через VPN (mwd doctor подскажет включить VPN).
+# Jira / Confluence / Bitbucket. Access:
+#   access: api — direct REST API. The token goes in ~/.config/mwd/.env (not here!):
+#                 MWD_JIRA_TOKEN / MWD_CONFLUENCE_TOKEN / MWD_BITBUCKET_TOKEN, and for auth: basic also
+#                 MWD_JIRA_USER / … (e-mail or login). Cloud: e-mail + API token; Server/DC: personal access token.
+#   access: mcp — through an MCP server (tools in the mcp-atlassian style); calls go through Claude Code.
+# auth and flavor are optional: *.atlassian.net and bitbucket.org mean cloud/basic, everything else means server/bearer.
+# vpn: true — the server is only reachable through a VPN (mwd doctor will suggest connecting the VPN).
 jira:
-  url: https://jira.example.com           # или https://example.atlassian.net
+  url: https://jira.example.com           # or https://example.atlassian.net
   access: api                             # api | mcp
   # auth: bearer                          # bearer | basic
   vpn: false
-  # mcp_url: https://mcp.example.com/jira/   # только для access: mcp
-  # mcp_server: jira                         # имя сервера в `claude mcp list`
-  projects: [PROJ]                        # ключи проектов Jira (чтобы ADR-0011 и т.п. не путались с задачами)
+  # mcp_url: https://mcp.example.com/jira/   # only for access: mcp
+  # mcp_server: jira                         # server name in `claude mcp list`
+  projects: [PROJ]                        # Jira project keys (so that ADR-0011 and similar are not mistaken for issues)
 
 confluence:
   url: https://wiki.example.com           # Cloud: https://example.atlassian.net/wiki
@@ -63,20 +63,20 @@ bitbucket:
   url: https://git.example.com            # Server/DC; Cloud: https://bitbucket.org
   access: api
   vpn: false
-  repos: []                               # "PROJECT/repo" (Cloud: "workspace/repo"), которые сканировать всегда
-  # remote_hosts_re: 'git\.example\.com|ssh\.example\.com'   # хосты git remote, если отличаются от url
+  repos: []                               # "PROJECT/repo" (Cloud: "workspace/repo") to always scan
+  # remote_hosts_re: 'git\.example\.com|ssh\.example\.com'   # git remote hosts, if they differ from url
 
 teams:
-  extra_chats: []                         # чаты, которые поиск не видит: id или ссылка «Copy link»
-  broadcast_reply_window_h: 3             # ответ в «объявлении для всех» засчитывается в течение N часов
+  extra_chats: []                         # chats that search does not see: id or a "Copy link" link
+  broadcast_reply_window_h: 3             # a reply to an "announcement for everyone" counts within N hours
 
 mail:
-  automated_senders: []                   # доп. автоматические отправители (подстрока адреса)
+  automated_senders: []                   # extra automated senders (part of the address)
 
-telegram:                                 # учитываются только чаты, где я писал в этот день
-  include_groups: []                      # белый список групп (точные названия)
-  include_people: []                      # явные люди: имя контакта или @username
-  exclude_chats: []                       # исключить всегда
-  people_from_repos: []                   # «люди проекта»: аккаунты GitHub, напр. org/repo
-  people_local_repos: []                  # «люди проекта»: авторы коммитов локального репо
-  include_incoming: false                 # учитывать и входящие в этих чатах
+telegram:                                 # only chats where I wrote that day are counted
+  include_groups: []                      # allowlist of groups (exact names)
+  include_people: []                      # specific people: contact name or @username
+  exclude_chats: []                       # always exclude
+  people_from_repos: []                   # "project people": GitHub accounts, e.g. org/repo
+  people_local_repos: []                  # "project people": commit authors of a local repo
+  include_incoming: false                 # also count incoming messages in these chats

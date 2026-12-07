@@ -14,8 +14,8 @@ from .timeutil import Day
 SOURCE_ORDER = ["m365", "jira", "confluence", "git", "github", "bitbucket", "claude_code", "codex", "telegram", "browser", "discord"]
 SOURCE_LABELS = {
     "m365": "Teams / Outlook", "jira": "Jira", "confluence": "Confluence", "github": "GitHub",
-    "bitbucket": "Bitbucket", "git": "Git (локально)", "claude_code": "Claude Code", "codex": "Codex",
-    "telegram": "Telegram", "browser": "Браузер", "discord": "Discord",
+    "bitbucket": "Bitbucket", "git": "Git (local)", "claude_code": "Claude Code", "codex": "Codex",
+    "telegram": "Telegram", "browser": "Browser", "discord": "Discord",
 }
 
 

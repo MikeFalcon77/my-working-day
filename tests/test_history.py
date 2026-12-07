@@ -38,10 +38,11 @@ def day_events(d: str, pr_action: str = "commented") -> list[Event]:
 
 
 def test_clean_title_and_meeting_key():
-    assert clean_title("открыл Jira: [ABC-1] Scanner - Example JIRA", "ABC-1") == "Scanner"
+    assert clean_title("opened Jira: [ABC-1] Scanner - Example JIRA", "ABC-1") == "Scanner"
+    assert clean_title("открыл Jira: [ABC-1] Scanner", "ABC-1") == "Scanner"  # old Russian label in old history DBs
     assert clean_title("ABC-1 Summary — Fix Version: ∅ → 1.0", "ABC-1") == "Summary"
     assert clean_title("closed issue #5 Broken build") == "Broken build"
-    assert clean_title("открыл GitHub: ci: jobs by someone · Pull Request #9 · acme/widgets") == "ci: jobs"
+    assert clean_title("opened GitHub: ci: jobs by someone · Pull Request #9 · acme/widgets") == "ci: jobs"
     assert meeting_key("RE: Team  Sync") == meeting_key("team sync")
 
 

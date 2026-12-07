@@ -22,6 +22,7 @@ CACHE_DIR = Path("~/.cache/mwd").expanduser()
 CACHE_TTL_S = 24 * 3600
 SURNAME_SIM = 0.85
 
+# Russian alphabet -> Latin, to match Cyrillic names with Latin logins. Real data, keep as is.
 TRANSLIT = dict(zip(
     "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
     ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t",
@@ -129,9 +130,9 @@ def match_person(first: str | None, last: str | None, username: str | None, disp
                     # any order: "Petrov Ivan" vs "Ivan Petrov"
                     for a_first, a_last in ((tg[0], tg[-1]), (tg[-1], tg[0])):
                         if len(a_last) >= 4 and sim(a_last, pt[-1]) >= SURNAME_SIM and a_first[0] == pt[0][0]:
-                            return p, f"«{' '.join(tg)}» ≈ «{src}»"
+                            return p, f"'{' '.join(tg)}' ≈ '{src}'"
                 if len(tg) == 1 and len(pt) >= 2 and len(tg[0]) >= 5:
                     compact = pt[0][0] + pt[-1]
                     if sim(tg[0], compact) >= 0.9:
-                        return p, f"«{tg[0]}» = initial+surname of «{src}»"
+                        return p, f"'{tg[0]}' = initial+surname of '{src}'"
     return None

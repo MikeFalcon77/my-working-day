@@ -18,13 +18,15 @@ GH_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/(pull|issues)/(\d
 BB_URL_RE = re.compile(r"https?://[\w.-]+(?:/[\w.-]+)*?/projects/([\w.-]+)/repos/([\w.-]+)/pull-requests/(\d+)"
                        r"|https?://bitbucket\.org/([\w.-]+)/([\w.-]+)/pull-requests/(\d+)", re.I)
 JIRA_URL_RE = re.compile(r"/browse/([A-Z][A-Z0-9]+-\d+)")
+# "отв"/"пер" are the Russian Outlook reply/forward prefixes: they match real subjects, keep them.
 MEETING_NOISE_RE = re.compile(r"^(?:(?:re|fw|fwd|отв|пер)\s*:\s*)+", re.I)
-VIEW_PREFIX_RE = re.compile(r"^открыл [^:]{1,30}:\s*")
+# "открыл" is the old Russian view label: kept so titles in old history DBs are still cleaned.
+VIEW_PREFIX_RE = re.compile(r"^(?:opened|открыл) [^:]{1,30}:\s*")
 PAGE_SUFFIX_RE = re.compile(r"\s+·\s+(?:Pull Request|Issue) #\d+.*$|\s+-\s+(?:[\w .]+\s)?(?:Jira|Bitbucket)$", re.I)
 
 
 def clean_title(title: str, key: str = "") -> str:
-    """'открыл Jira: [ABC-1223] Scanner - Example JIRA' / 'ABC-1 Summary — Fix Version: …' -> 'Scanner'."""
+    """'opened Jira: [ABC-1223] Scanner - Example JIRA' / 'ABC-1 Summary — Fix Version: …' -> 'Scanner'."""
     t = PAGE_SUFFIX_RE.sub("", VIEW_PREFIX_RE.sub("", title or "")).strip()
     t = re.sub(r"\s+by [\w-]+$", "", t)  # GitHub page title: "<title> by <author>"
     # Event titles: "closed issue #5671 …", "issue #5643 …", "Pull Request #298: …"
