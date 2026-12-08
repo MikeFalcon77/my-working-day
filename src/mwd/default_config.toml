@@ -162,16 +162,16 @@ id = "mail_sent"
 tool = "mcp__claude_ai_Microsoft_365__outlook_email_search"
 args = { folderName = "Sent Items", afterDateTime = "{start}", beforeDateTime = "{end}", limit = 25 }
 paginate = "offset"
-kind = "email_sent"
+kind = "mail_sent"
 map = { id = ["id"], title = ["subject"], ts = ["sentDateTime", "receivedDateTime"], url = ["webLink"], actor = ["senderName"], body = ["summary"] }
 meta = ["recipients", "hasAttachments"]
 # Russian words in the patterns below match Russian-language Outlook subjects/bodies — keep as is.
 reclassify = [
-  { field = "subject", match = "^(Accepted|Declined|Tentative|Принято|Отклонено|Под вопросом|Canceled|Отменено):", kind = "email_calendar_reply", context_only = true },
+  { field = "subject", match = "^(Accepted|Declined|Tentative|Принято|Отклонено|Под вопросом|Canceled|Отменено):", kind = "mail_calendar_reply", context_only = true },
 ]
 
 # Mail addressed to me directly (To/CC/BCC — not via distribution lists), any folder.
-# Automated senders become "email_notification" (context only); people -> "email_received".
+# Automated senders become "mail_notification" (context only); people -> "mail_received".
 [[sources.m365.calls]]
 id = "mail_to_me"
 window_hours = 3
@@ -179,17 +179,17 @@ tool = "mcp__claude_ai_Microsoft_365__outlook_email_search"
 args = { recipient = "{me_email}", afterDateTime = "{start}", beforeDateTime = "{end}", limit = 25 }
 paginate = "offset"
 max_pages = 8
-kind = "email_received"
+kind = "mail_received"
 map = { id = ["id"], title = ["subject"], ts = ["receivedDateTime"], url = ["webLink"], actor = ["senderName", "sender"], body = ["summary"] }
 meta = ["sender", "isRead", "importance", "hasAttachments"]
 skip_if_self = "sender"   # my own mail is already in mail_sent
 reclassify = [
-  { field = "sender", match = "^(no-?reply|noreply|do-?not-?reply|notifications?@|mailer|jira@|confluence@|bitbucket@|jenkins@|helpdesk|servicedesk|calendar-notification)|@(github\\.com|atlassian\\.net|zoom\\.us)$", kind = "email_notification", context_only = true },
+  { field = "sender", match = "^(no-?reply|noreply|do-?not-?reply|notifications?@|mailer|jira@|confluence@|bitbucket@|jenkins@|helpdesk|servicedesk|calendar-notification)|@(github\\.com|atlassian\\.net|zoom\\.us)$", kind = "mail_notification", context_only = true },
   # Company-specific automated senders (HR/ITSM/monitoring tools, service accounts): personal.yaml mail.automated_senders,
   # e.g. ["svc_", "workday.com", "service-now.com"].
-  { field = "subject", match = "^(Accepted|Declined|Tentative|Принято|Отклонено|Под вопросом):", kind = "email_notification", context_only = true },
+  { field = "subject", match = "^(Accepted|Declined|Tentative|Принято|Отклонено|Под вопросом):", kind = "mail_notification", context_only = true },
   # Meeting invitations (body is just the Teams/Zoom join block) are calendar, not correspondence.
-  { field = "summary", match = "(Microsoft Teams (Need help|meeting)|Join the meeting now|Meeting ID:|Присоединиться к собранию|zoom\\.us/j/)", kind = "email_invite", context_only = true },
+  { field = "summary", match = "(Microsoft Teams (Need help|meeting)|Join the meeting now|Meeting ID:|Присоединиться к собранию|zoom\\.us/j/)", kind = "mail_invite", context_only = true },
   # Unread mail from people: no time spent on it (isRead is the state at collection time).
   { field = "isRead", equals = false, context_only = true, meta = { unread = true } },
 ]
@@ -200,7 +200,7 @@ window_hours = 1   # search pagination is unstable: query hour by hour
 tool = "mcp__claude_ai_Microsoft_365__chat_message_search"
 args = { query = "*", sender = "{me_email}", afterDateTime = "{start}", beforeDateTime = "{end}", limit = 25 }
 paginate = "offset"
-kind = "teams_message"
+kind = "msg_sent"
 map = { id = ["id"], title = ["subject", "summary"], ts = ["createdDateTime"], url = ["webUrl"], actor = ["from.displayName"], body = ["summary"] }
 meta = ["id", "chatId", "channelUri"]
 
@@ -211,7 +211,7 @@ tool = "mcp__claude_ai_Microsoft_365__chat_message_search"
 args = { query = "*", recipient = "{me_email}", afterDateTime = "{start}", beforeDateTime = "{end}", limit = 25 }
 paginate = "offset"
 max_pages = 6
-kind = "teams_received"
+kind = "msg_received"
 map = { id = ["id"], title = ["subject", "summary"], ts = ["createdDateTime"], url = ["webUrl"], actor = ["from.displayName"], body = ["summary"] }
 meta = ["id", "chatId", "channelUri"]
 
@@ -259,7 +259,7 @@ claude_server = "confluence"
 id = "pages_touched"
 tool = "confluence_search"
 args = { query = "contributor = currentUser() AND lastmodified >= \"{date}\" AND lastmodified < \"{after_end_date}\"", limit = 50 }
-kind = "confluence_page"
+kind = "page_activity"
 # "contributor" = ever edited, "lastmodified" = edited by anyone: not proof of MY edit that day.
 context_only = true
 map = { id = ["id"], title = ["title"], ts = ["updated", "created"], url = ["url"], body = ["content.value"] }

@@ -94,3 +94,25 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
         if n:
             res.raw["repos_with_commits"].append(repo.name)
     return res
+
+
+# ------------------------------------------------------------------ provider
+from ..sources.provider import Provider  # noqa: E402
+
+
+def _check(name: str, src: dict[str, Any], ctx: Any) -> Any:
+    from ..checks import FAIL, OK, Check
+
+    repos = find_repos(src.get("roots", []), int(src.get("max_depth", 2)))
+    return Check(name, "Git (local)", OK if repos else FAIL, f"{len(repos)} repo(s) in {', '.join(src.get('roots', []))}",
+                 None if repos else "set git.roots in personal.yaml")
+
+
+PROVIDER = Provider(
+    name="git", label="Git (local)", collect=collect, order=40,
+    kinds=["commit"],
+    personal_keys={"me.git_author_pattern": ("sources", "git", "author_pattern"),
+                   "git.roots": ("sources", "git", "roots")},
+    check=_check, requires_bin=("git", "xcode-select --install"),
+    init_question="Local git commits", init_default=lambda d: bool(d.get("roots")),
+)

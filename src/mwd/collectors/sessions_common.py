@@ -4,7 +4,9 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from ..ai_usage import Usage
 from ..models import Event, clip, stable_id
@@ -40,19 +42,28 @@ def clean_prompt(text: str) -> str:
     return text.strip()
 
 
-# Commands that WRITE to GitHub (comments, reviews, issue/PR create/close/merge, API POST/PATCH…);
-# reads (`gh pr view`, `gh api ... --jq`) don't match.
-GH_WRITE_RE = re.compile(
-    r"\bgh\s+(?:pr|issue)\s+(?:comment|review|create|close|merge|edit|reopen|ready)\b[^\n;|&]*"
-    r"|\bgh\s+api\b[^\n;|&]*?(?:-X\s*(?:POST|PATCH|PUT|DELETE)|--method\s+(?:POST|PATCH|PUT|DELETE)"
-    r"|\s-[fF]\s+\w+=|--(?:raw-)?field\s+\w+=|--input\b)[^\n;|&]*",
-    re.I,
-)
-# MCP tools that write on my behalf (Bitbucket/Jira comments, approvals, transitions).
-MCP_WRITE_RE = re.compile(r"^mcp__.+__(add_\w*comment|approve_pull_request|merge_pull_request|create_pull_request|"
-                          r"decline_pull_request|update_pull_request|jira_(add_comment|transition_issue|update_issue|"
-                          r"add_worklog|create_issue))$")
+# Generic MCP write tools (comments on anything); providers add their own (agent_mcp_writes).
+MCP_WRITE_GENERIC = r"add_\w*comment"
 OWN_RUN_RE = re.compile(r"mwd-(?:sum|fetch|chrome)-")  # this tool's own headless claude/codex runs
+
+
+def _command_writers() -> list[tuple[str, Any]]:
+    from .. import sources
+
+    return [(p.name, p.agent_commands) for p in sources.providers().values() if p.agent_commands]
+
+
+def _mcp_writers() -> tuple[re.Pattern[str], list[tuple[str, re.Pattern[str]]]]:
+    from .. import sources
+
+    return _compile_mcp(tuple((p.name, p.agent_mcp, p.agent_mcp_writes) for p in sources.providers().values()))
+
+
+@lru_cache(maxsize=8)
+def _compile_mcp(specs: tuple[tuple[str, str | None, str | None], ...]):
+    alts = [MCP_WRITE_GENERIC] + [w for _, _, w in specs if w]
+    return (re.compile(r"^mcp__.+__(" + "|".join(alts) + r")$"),
+            [(n, re.compile(rx)) for n, rx, _ in specs if rx])
 
 
 def is_excluded(cwd: str | None, prefixes: list[str]) -> bool:
@@ -99,19 +110,17 @@ class SessionAcc:
     usage: Usage = field(default_factory=Usage)  # model calls and tool-result sizes, for meta.tokens
 
     def note_command(self, ts: datetime | None, cmd: str) -> None:
+        """A shell command that writes to a provider (gh pr comment …): asks each provider's agent_commands."""
         if ts is not None and cmd:
-            for m in GH_WRITE_RE.finditer(cmd):
-                frag = m.group(0)
-                if "graphql" in frag and "mutation" not in cmd:
-                    continue  # GraphQL queries are reads
-                if re.search(r"(?:-X\s*|--method\s+)GET\b", frag, re.I):
-                    continue  # explicit GET with -f params is a read
-                self.agent_writes.append((ts, "github", frag.strip()[:160]))
+            for name, fragments in _command_writers():
+                for frag in fragments(cmd):
+                    self.agent_writes.append((ts, name, frag))
 
     def note_tool(self, ts: datetime | None, name: str) -> None:
-        m = MCP_WRITE_RE.search(name or "")
-        if ts is not None and m:
-            target = "jira" if "jira" in name else "bitbucket" if "bitbucket" in name else "other"
+        """An MCP tool call that writes; the target is the first provider whose agent_mcp matches the name."""
+        writes, targets = _mcp_writers()
+        if ts is not None and writes.search(name or ""):
+            target = next((n for n, rx in targets if rx.search(name)), "other")
             self.agent_writes.append((ts, target, name.rsplit("__", 1)[-1]))
 
     def stamp(self, dt: datetime | None, day: Day) -> bool:

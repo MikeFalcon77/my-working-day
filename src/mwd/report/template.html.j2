@@ -93,7 +93,9 @@ const D = JSON.parse(document.getElementById('data').textContent);
 const S = D.summary || {};
 const EV = D.events;
 const byId = Object.fromEntries(EV.map(e => [e.id, e]));
-const LABEL = D.source_labels, ORDER = D.source_order;
+const LABEL = D.source_labels, ORDER = D.source_order, KIND = D.kinds || {};
+const isMeeting = e => e.kind === 'meeting' || (KIND[e.kind] || {}).cls === 'calendar';
+const isBroadcast = e => { const k = KIND[e.kind] || {}; return k.cls === 'messenger' && k.role === 'broadcast'; };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // The working day may cross midnight (day_starts_at): times after it get a ⁺¹ mark.
@@ -124,8 +126,8 @@ const kpis = [
   ['Meetings (confirmed)', fmtMin(st.meeting_minutes), `${st.meetings_attended} attended · ${st.meetings_unknown} can't check` + (st.meeting_minutes_unknown ? ` (${fmtMin(st.meeting_minutes_unknown)})` : '') + (st.meetings_missed ? ` · ${st.meetings_missed} missed/declined` : '') + (st.meetings_upcoming ? ` · ${st.meetings_upcoming} still ahead` : '')],
   ['AI agents', fmtMin(st.ai_minutes), `${st.ai_sessions} sessions · ${st.ai_prompts} prompts`],
   ['Code', `${st.commits}`, `my commits (git) · ${st.prs} PRs (${st.pr_actions ?? 0} actions` + (st.writes_via_agent ? `, ${st.writes_via_agent} via agents` : '') + ')'],
-  ['Jira', `${st.jira_issues}`, `issues changed/commented · ${st.jira_viewed||0} opened`],
-  ['Messages', `${st.messages_sent}`, `mine (Teams + Telegram)` + (st.teams_broadcasts ? ` · ${st.teams_broadcasts} announcements shown apart` : '')],
+  [D.tracker_label || 'Issues', `${st.issues_touched}`, `issues created/changed/commented · ${st.issues_viewed||0} opened`],
+  ['Messages', `${st.messages_sent}`, `mine (${((D.class_sources || {}).messenger || []).join(' + ')})` + (st.broadcasts ? ` · ${st.broadcasts} announcements shown apart` : '')],
   ['Email', `${st.emails_sent}`, `sent · ${st.emails_received} from people to me` + (st.emails_received_unread ? ` (${st.emails_received_unread} unread)` : '') + ` · ${st.email_notifications||0} notifications`],
   ['Context switches', `${st.context_switches}`, 'workstream changes'],
 ];
@@ -213,7 +215,7 @@ const tip = $('tip');
 const ATT = {attended: '✓ attended', not_attended: '✕ not there', unknown: '? can\'t check'};
 function showTip(ev, e) {
   tip.innerHTML = `<div class="tt">${esc(e.title)}</div><div class="tm">${esc(LABEL[e.source]||e.source)} · ${esc(e.kind)} · ${hm(e.ts)}${e.end ? '–'+hm(e.end) : ''}</div>` +
-    (e.kind === 'meeting' ? `<div>${esc(ATT[(e.meta||{}).attendance || 'unknown'])} — ${esc((e.meta||{}).attendance_reason || '')}${(e.meta||{}).call_minutes ? ` · call ${fmtMin(e.meta.call_minutes)}` : ''}</div>` : '') +
+    (isMeeting(e) ? `<div>${esc(ATT[(e.meta||{}).attendance || 'unknown'])} — ${esc((e.meta||{}).attendance_reason || '')}${(e.meta||{}).call_minutes ? ` · call ${fmtMin(e.meta.call_minutes)}` : ''}</div>` : '') +
     (e.body ? `<div>${esc(e.body.slice(0, 220))}${e.body.length > 220 ? '…' : ''}</div>` : '');
   tip.hidden = false; moveTip(ev);
 }
@@ -226,9 +228,10 @@ function moveTip(ev) {
 }
 function drawTimeline() {
   const svg = $('timeline');
-  const laneOf = e => e.kind === 'meeting' ? 'meetings' : e.source;
+  const laneOf = e => isMeeting(e) ? 'meetings' : e.source;
   const lanes = ['meetings', ...ORDER].filter(s => EV.some(e => laneOf(e) === s && !(e.meta||{}).ts_missing));
-  const laneCol = s => s === 'meetings' ? col('m365') : col(s);
+  const meetSrc = (EV.find(isMeeting) || {}).source;
+  const laneCol = s => s === 'meetings' ? col(meetSrc) : col(s);
   const laneLabel = s => s === 'meetings' ? 'Meetings' : (LABEL[s] || s);
   const endH = START_H + (DAY1 - DAY0) / 36e5;
   const pts = EV.filter(e => inDay(e.ts));
@@ -250,7 +253,7 @@ function drawTimeline() {
     // spans (meetings, AI sessions) first, then point events on top
     evs.forEach(e => {
       const m = e.meta || {};
-      const att = e.kind === 'meeting' ? (m.attendance || 'unknown') : null;
+      const att = isMeeting(e) ? (m.attendance || 'unknown') : null;
       const skippedMeeting = att === 'not_attended' || m.my_response === 'declined';
       // Attended Teams meeting: the real call interval; otherwise the scheduled slot.
       const spans = m.spans || (!skippedMeeting && m.call_start && m.call_end ? [[m.call_start, m.call_end]] : e.end ? [[e.ts, e.end]] : null);
@@ -319,7 +322,7 @@ function renderTable() {
     `<td class="tm">${hm(e.ts)}${e.end ? '–'+hm(e.end) : ''}</td>` +
     `<td><span class="dot" style="background:${col(e.source)}"></span> ${esc(LABEL[e.source]||e.source)}</td>` +
     `<td class="kind">${esc(e.kind)}</td>` +
-    `<td>${(e.meta||{}).via_agent ? `<span class="it-ws" style="margin:0 6px 0 0" title="${esc(e.meta.via_agent)}">🤖 via agent</span>` : ''}${(e.meta||{}).unread ? '<span class="it-ws" style="margin:0 6px 0 0">● unread</span>' : ''}${e.kind === 'meeting' ? `<span class="it-ws" style="margin:0 6px 0 0">${esc(ATT[(e.meta||{}).attendance || 'unknown'])}</span>` : ''}${esc(e.title)}${e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ''}</td></tr>` +
+    `<td>${(e.meta||{}).via_agent ? `<span class="it-ws" style="margin:0 6px 0 0" title="${esc(e.meta.via_agent)}">🤖 via agent</span>` : ''}${(e.meta||{}).unread ? '<span class="it-ws" style="margin:0 6px 0 0">● unread</span>' : ''}${isMeeting(e) ? `<span class="it-ws" style="margin:0 6px 0 0">${esc(ATT[(e.meta||{}).attendance || 'unknown'])}</span>` : ''}${esc(e.title)}${e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">↗</a>` : ''}</td></tr>` +
     (state.open.has(e.id) ? `<tr class="detail"><td colspan="4">${detail(e)}</td></tr>` : '')).join('');
 }
 $('tbody').addEventListener('click', ev => {
@@ -340,7 +343,7 @@ renderTable();
 
 // ---------- broadcasts slot
 (() => {
-  const ign = EV.filter(e => e.kind === 'teams_broadcast'), rep = EV.filter(e => (e.meta||{}).broadcast === 'replied');
+  const ign = EV.filter(isBroadcast), rep = EV.filter(e => (e.meta||{}).broadcast === 'replied');
   if (!ign.length && !rep.length) return;
   $('bc-card').hidden = false;
   const li = e => `<li><span class="tm">${hm(e.ts)}</span><span class="jump" data-id="${esc(e.id)}">${esc(e.actor ? e.actor + ': ' : '')}${esc(e.title)}</span>` +

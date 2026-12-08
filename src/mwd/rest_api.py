@@ -389,10 +389,11 @@ class BitbucketCloudAPI(RestAPI):
 
 
 def make_api(source: str, src: dict[str, Any], fetcher: dict[str, Any] | None = None) -> RestAPI:
-    if source == "jira":
-        return JiraAPI(src, fetcher)
-    if source == "confluence":
-        return ConfluenceAPI(src, fetcher)
-    if source == "bitbucket":
-        return (BitbucketCloudAPI if flavor_of(src) == "cloud" else BitbucketServerAPI)(src, fetcher)
-    raise RestError(f"{source}: direct API is not supported (only jira, confluence, bitbucket)")
+    """The REST adapter of a provider (Provider.api_client): answers the same tool calls as its MCP server."""
+    from . import sources
+
+    p = sources.get(source)
+    if p and p.api_client:
+        return p.api_client(src, fetcher)
+    supported = ", ".join(n for n, q in sources.providers().items() if q.api_client)
+    raise RestError(f"{source}: direct API is not supported (only {supported})")

@@ -36,16 +36,16 @@ def remote_re(ssh_hosts: str) -> re.Pattern[str]:
     return re.compile(r"(?:" + ssh_hosts + r")(?::\d+/|[:/])(?:scm/)?(~?[A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 
 ACTION_KIND = {
-    "OPENED": ("bb_pr_opened", "opened"),
-    "MERGED": ("bb_pr_merged", "merged"),
-    "DECLINED": ("bb_pr_declined", "declined"),
-    "APPROVED": ("bb_pr_approved", "approved"),
-    "UNAPPROVED": ("bb_pr_review", "unapproved"),
-    "REVIEWED": ("bb_pr_review", "needs work on"),
-    "COMMENTED": ("bb_pr_comment", "commented on"),
-    "RESCOPED": ("bb_pr_push", "pushed to"),
-    "UPDATED": ("bb_pr_updated", "updated"),
-    "REOPENED": ("bb_pr_opened", "reopened"),
+    "OPENED": ("pr_opened", "opened"),
+    "MERGED": ("pr_merged", "merged"),
+    "DECLINED": ("pr_closed", "declined"),
+    "APPROVED": ("pr_approved", "approved"),
+    "UNAPPROVED": ("pr_review", "unapproved"),
+    "REVIEWED": ("pr_review", "needs work on"),
+    "COMMENTED": ("pr_comment", "commented on"),
+    "RESCOPED": ("pr_push", "pushed to"),
+    "UPDATED": ("pr_updated", "updated"),
+    "REOPENED": ("pr_opened", "reopened"),
 }
 
 
@@ -190,7 +190,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             ts = parse_ts(a.get("createdDate"))
             if not day.contains(ts):
                 continue
-            kind, verb = ACTION_KIND.get(a.get("action", ""), ("bb_pr_activity", a.get("action", "").lower()))
+            kind, verb = ACTION_KIND.get(a.get("action", ""), ("pr_activity", a.get("action", "").lower()))
             if not _is_me(a.get("user"), me):
                 others[verb] += 1
                 continue
@@ -206,7 +206,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             ts = parse_ts(pr.get("updatedDate"))
             summary = ", ".join(f"{v}×{c}" for v, c in others.most_common()) or "updated"
             res.events.append(Event(
-                id=stable_id("bitbucket", r, n, "others"), source="bitbucket", kind="bb_pr_activity",
+                id=stable_id("bitbucket", r, n, "others"), source="bitbucket", kind="pr_activity",
                 ts=to_local_iso(ts), title=f"PR #{n} {pr.get('title', '')} ({r.split('/')[1]}) — others: {summary}",
                 body=clip(pr.get("description") or "", 400), url=url, tags=[r],
                 meta={**base, "context_only": True, "others": dict(others)},
@@ -216,3 +216,76 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
     if any(w.startswith(("list_pull_requests", "activities")) for w in res.warnings):
         res.status = "partial" if res.events else "error"
     return res
+
+
+# ------------------------------------------------------------------ provider
+from ..sources.provider import EntityType, Provider  # noqa: E402
+
+BB_URL_RE = re.compile(r"https?://[\w.-]+(?:/[\w.-]+)*?/projects/([\w.-]+)/repos/([\w.-]+)/pull-requests/(\d+)"
+                       r"|https?://bitbucket\.org/([\w.-]+)/([\w.-]+)/pull-requests/(\d+)", re.I)
+
+
+def _flavor(src: dict[str, Any]) -> str:
+    from ..rest_api import flavor_of
+
+    return flavor_of(src)
+
+
+def browser_rules(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    from ..personal import host_path
+
+    bb = cfg["sources"].get("bitbucket", {})
+    url = (bb.get("url") or "").rstrip("/")
+    if not url:
+        return []
+    cloud = _flavor(bb) == "cloud"
+    tail = r"/([^/]+)/([^/]+)/pull-requests/(\d+)" if cloud else r"/projects/([^/]+)/repos/([^/]+)/pull-requests/(\d+)"
+    return [{"site": "bitbucket", "like": f"{url}/%" if cloud else f"{url}/projects/%",
+             "pattern": re.escape(host_path(url)) + tail, "id": r"\1/\2#\3",
+             "kind": "pr_view", "label": "opened PR"}]
+
+
+def _configure(src: dict[str, Any], cfg: dict[str, Any]) -> None:
+    from urllib.parse import urlparse
+
+    from ..personal import host_path
+
+    url = src.get("url")
+    if url:
+        src["flavor"] = _flavor(src)
+        src["web_host"] = src.get("web_host") or host_path(url)
+        src["remote_hosts_re"] = src.get("remote_hosts_re") or re.escape(urlparse(url).hostname or "")
+
+
+def _api_base(src: dict[str, Any]) -> str:
+    if _flavor(src) == "cloud":
+        return src.get("api_url") or "https://api.bitbucket.org/2.0"
+    return src["url"]
+
+
+def _api_client(src: dict[str, Any], fetcher: dict[str, Any] | None) -> Any:
+    from ..rest_api import BitbucketCloudAPI, BitbucketServerAPI
+
+    return (BitbucketCloudAPI if _flavor(src) == "cloud" else BitbucketServerAPI)(src, fetcher)
+
+
+def _mentions(text: str, e: Event, acc: Any, ctx: Any) -> None:
+    for proj, r, num, ws, cr, cnum in BB_URL_RE.findall(text):
+        acc.add(f"bb:{(proj or ws).lower()}/{(r or cr).lower()}#{num or cnum}", "bb_pr")
+
+
+PROVIDER = Provider(
+    name="bitbucket", label="Bitbucket", collect=collect, order=60, phase=2,  # phase 2: repos from phase-1 events
+    kinds=["pr_opened", "pr_merged", "pr_closed", "pr_approved", "pr_review", "pr_comment", "pr_push", "pr_updated",
+           "pr_activity", "pr_view"],
+    agent_kinds={"pr_opened", "pr_merged", "pr_closed", "pr_approved", "pr_review", "pr_comment"},
+    personal_keys={"bitbucket.repos": ("sources", "bitbucket", "repos"),
+                   "bitbucket.remote_hosts_re": ("sources", "bitbucket", "remote_hosts_re")},
+    service=True, service_example="https://git.example.com or https://bitbucket.org",
+    configure=_configure, browser_rules=browser_rules, api_base=_api_base, api_client=_api_client,
+    entity_types={"bb_pr": EntityType("bb", "pr", "Bitbucket PR", "BB PR")},
+    mentions=_mentions,  # PR links; subject and views: code-review class defaults (entities.py)
+    init_sections={"bitbucket": {"repos": []}},
+    agent_mcp="bitbucket",
+    agent_mcp_writes=r"approve_pull_request|merge_pull_request|create_pull_request|decline_pull_request|update_pull_request",
+)

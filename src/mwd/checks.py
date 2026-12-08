@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import re
@@ -16,8 +15,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from . import sources
 from .collectors.sessions_common import recent_files
-from .stats import SOURCE_LABELS
+from .sources.provider import CheckCtx
 from .timeutil import Day
 
 OK, WARN, FAIL, OFF = "ok", "warn", "fail", "off"
@@ -25,13 +25,6 @@ ENV_KEYS = {"cfg", "personal", "identity", "data", "claude", "codex-cli", "gitbi
 ICON = {OK: "✅", WARN: "⚠️ ", FAIL: "❌", OFF: "⚪"}
 COLOR = {OK: "\033[32m", WARN: "\033[33m", FAIL: "\033[31m", OFF: "\033[90m"}
 
-TELEGRAM_HOWTO = "\n".join([
-    "1) https://my.telegram.org → sign in with your phone number → \"API development tools\"",
-    "2) create an app (any App title/Short name, Platform: Desktop) → copy api_id and api_hash",
-    "3) in ~/.config/mwd/.env: MWD_TELEGRAM_API_ID=…  MWD_TELEGRAM_API_HASH=…",
-    "4) mwd telegram-login   (in a normal terminal; the login code comes in Telegram)",
-    "5) in personal.yaml: sources.telegram: true and a list of allowed chats (telegram.include_groups …)",
-])
 MCP_SERVER_FIX = {
     "failed": "server unreachable — check the network (and the VPN, if the server is internal); then `claude mcp list`",
     "auth": "sign-in needed: run `claude`, then /mcp → {server} → Authenticate",
@@ -90,11 +83,12 @@ def service_hosts(cfg: dict[str, Any], names: list[str]) -> dict[str, tuple[str,
 
 
 def _api_base(name: str, s: dict[str, Any]) -> str:
-    from .rest_api import flavor_of
+    p = sources.get(name)
+    return p.api_base(s) if p and p.api_base else s["url"]
 
-    if name == "bitbucket" and flavor_of(s) == "cloud":
-        return s.get("api_url") or "https://api.bitbucket.org/2.0"
-    return s["url"]
+
+def _label(key: str) -> str:
+    return sources.labels().get(key, key)
 
 
 def _reachable(host: str, port: int, timeout: float = 4.0) -> str | None:
@@ -115,6 +109,8 @@ def run_prereqs(cfg: dict[str, Any], names: list[str], backend: str) -> tuple[li
     srcs = cfg["sources"]
     enabled = [n for n in names if srcs.get(n, {}).get("enabled")]
     uses_claude = backend == "claude" or any(srcs[n].get("transport") in ("claude", "auto") for n in enabled)
+    provs = sources.providers()
+    connectors = [provs[n].claude_ai_connector for n in enabled if n in provs and provs[n].claude_ai_connector]
     out: list[Check] = []
     files = cfg.get("_config_files") or []
     out.append(Check("cfg", "Tech config", OK, ", ".join(files) if files else "built-in (no overrides)"))
@@ -146,9 +142,9 @@ def run_prereqs(cfg: dict[str, Any], names: list[str], backend: str) -> tuple[li
             out.append(Check("claude", "Claude Code CLI", FAIL, "claude not found in PATH", CLAUDE_INSTALL))
         elif not auth.get("loggedIn"):
             out.append(Check("claude", "Claude Code CLI", FAIL, "not signed in", "claude auth login"))
-        elif "m365" in enabled and auth.get("authMethod") != "claude.ai":
+        elif connectors and auth.get("authMethod") != "claude.ai":
             out.append(Check("claude", "Claude Code CLI", FAIL,
-                             f"signed in with {auth.get('authMethod')}: the Microsoft 365 connector works only when signed in with claude.ai",
+                             f"signed in with {auth.get('authMethod')}: the {', '.join(connectors)} connector works only when signed in with claude.ai",
                              "claude auth logout && claude auth login (choose the claude.ai account)"))
         else:
             out.append(Check("claude", "Claude Code CLI", OK, f"signed in: {auth.get('authMethod')}"))
@@ -156,8 +152,10 @@ def run_prereqs(cfg: dict[str, Any], names: list[str], backend: str) -> tuple[li
         code, _ = _run(["codex", "login", "status"])
         out.append(Check("codex-cli", "Codex CLI", OK if code == 0 else FAIL, "signed in" if code == 0 else "codex not available or not signed in",
                          None if code == 0 else "brew install codex && codex login"))
-    if "git" in enabled and not shutil.which("git"):
-        out.append(Check("gitbin", "git", FAIL, "git not found", "xcode-select --install"))
+    for n in enabled:  # binaries a source needs (git, …)
+        req = provs[n].requires_bin if n in provs else None
+        if req and not shutil.which(req[0]):
+            out.append(Check(f"{req[0]}bin", req[0], FAIL, f"{req[0]} not found", req[1]))
     hosts = service_hosts(cfg, enabled)
     unreachable: dict[str, str] = {}
     if hosts:
@@ -190,7 +188,7 @@ def mcp_statuses() -> dict[str, str]:
 
 
 def _unreachable_check(key: str, src: dict[str, Any], reason: str) -> Check:
-    label = SOURCE_LABELS.get(key, key)
+    label = _label(key)
     fix = "connect the VPN" if src.get("vpn") else "check the address and the network"
     return Check(key, label, FAIL, f"server unreachable: {reason}", fix)
 
@@ -199,7 +197,7 @@ def _api_check(key: str, src: dict[str, Any]) -> Check:
     """access = api: address set, token present, token accepted (one cheap `who am I` request)."""
     from .rest_api import RestError, auth_mode, env_names, flavor_of, make_api
 
-    label = SOURCE_LABELS.get(key, key)
+    label = _label(key)
     if not src.get("url"):
         return Check(key, label, FAIL, "server address not set", f"set {key}.url in personal.yaml (or run mwd init --force)")
     token_env, user_env = env_names(key, src)
@@ -219,9 +217,10 @@ def _api_check(key: str, src: dict[str, Any]) -> Check:
 
 
 def _mcp_check(key: str, src: dict[str, Any], mcp: dict[str, str]) -> Check:
-    label = SOURCE_LABELS.get(key, key)
+    label = _label(key)
     server = src.get("claude_server", "")
-    if key != "m365" and not src.get("mcp_url") and src.get("transport") != "claude":
+    p = sources.get(key)
+    if p and p.service and not src.get("mcp_url") and src.get("transport") != "claude":
         return Check(key, label, FAIL, "access: mcp, but mcp_url is not set", f"set {key}.mcp_url in personal.yaml")
     if src.get("transport", "auto") == "direct":
         return Check(key, label, WARN, f"direct → {src.get('mcp_url')}", "the direct transport is checked at run time")
@@ -245,69 +244,11 @@ def _mcp_check(key: str, src: dict[str, Any], mcp: dict[str, str]) -> Check:
 
 
 def _sessions_check(key: str, root: Path, pattern: str, day: Day, subdirs: list[Path] | None = None) -> Check:
-    label = SOURCE_LABELS[key]
+    label = _label(key)
     if not root.exists():
         return Check(key, label, FAIL, f"no folder {root}", "install the tool and run it at least once")
     n = len(recent_files(subdirs or [root], pattern, day.start))
     return Check(key, label, OK if n else WARN, f"{n} session file(s) changed since {day.iso}" if n else "no sessions for the day")
-
-
-def _github_check(cfg: dict[str, Any]) -> Check:
-    code, out = _run(["gh", "auth", "status", "--hostname", "github.com"])
-    if code == 127:
-        return Check("github", "GitHub", FAIL, "gh not installed", "brew install gh && gh auth login")
-    if code != 0:
-        return Check("github", "GitHub", FAIL, "gh not signed in", "gh auth login")
-    m = re.search(r"account (\S+)", out)
-    login = m.group(1) if m else "?"
-    want = cfg["identity"]["github_login"]
-    if login.lower() != want.lower():
-        return Check("github", "GitHub", WARN, f"gh is signed in as {login}, config says {want}",
-                     "fix identity.github_login or run `gh auth switch`")
-    return Check("github", "GitHub", OK, f"gh: {login}")
-
-
-def _telegram_check(src: dict[str, Any]) -> Check:
-    if not src.get("enabled"):
-        return Check("telegram", "Telegram", OFF, "off", TELEGRAM_HOWTO)
-    try:
-        import telethon  # noqa: F401
-    except ImportError:
-        return Check("telegram", "Telegram", FAIL, "telethon not installed", "reinstall with the extra: uv tool install --force 'mwd[telegram] @ <whl>'")
-    if not (os.environ.get("MWD_TELEGRAM_API_ID") and os.environ.get("MWD_TELEGRAM_API_HASH")):
-        return Check("telegram", "Telegram", FAIL, "no api_id/api_hash", TELEGRAM_HOWTO)
-    session = Path(src["session_file"]).expanduser().with_suffix(".session")
-    if not session.exists():
-        return Check("telegram", "Telegram", FAIL, "not signed in", "mwd telegram-login")
-    # The file appears as soon as login starts; only Telegram can say whether it completed.
-    try:
-        who = asyncio.run(asyncio.wait_for(_telegram_whoami(src), 20))
-    except Exception as e:  # noqa: BLE001
-        return Check("telegram", "Telegram", WARN, f"could not check the session: {type(e).__name__}: {e}")
-    if not who:
-        return Check("telegram", "Telegram", FAIL, "session file exists, but sign-in is not finished",
-                     "mwd telegram-login — enter your phone, the code from Telegram and the 2FA password (if on)")
-    mode = "all chats"
-    if src.get("include_groups") or src.get("include_people") or src.get("people_from_repos") or src.get("people_local_repos"):
-        parts = [f"groups: {', '.join(src.get('include_groups', []))}" if src.get("include_groups") else "",
-                 f"people from {', '.join(src.get('people_from_repos', []) + src.get('people_local_repos', []))}"
-                 if (src.get("people_from_repos") or src.get("people_local_repos")) else ""]
-        mode = "allow list — " + "; ".join(p for p in parts if p)
-    return Check("telegram", "Telegram", OK, f"signed in as {who} · {mode}", "check which chats are included: mwd telegram-chats")
-
-
-async def _telegram_whoami(src: dict[str, Any]) -> str | None:
-    from .collectors.telegram import _client
-
-    client = _client(src)
-    await client.connect()
-    try:
-        if not await client.is_user_authorized():
-            return None
-        me = await client.get_me()
-        return f"{me.first_name or ''} (@{me.username})".strip() if me else "?"
-    finally:
-        await client.disconnect()
 
 
 def _llm_check(cfg: dict[str, Any], backend: str) -> Check:
@@ -334,50 +275,34 @@ def source_checks(day: Day, cfg: dict[str, Any], names: list[str], backend: str,
                   unreachable: dict[str, str] | None = None) -> list[Check]:
     unreachable = unreachable or {}
     srcs = cfg["sources"]
+    provs = sources.providers()
+    # REST/MCP services use the generic check; it needs `claude mcp list` when one goes through Claude
     need_mcp = any(srcs.get(n, {}).get("enabled") and srcs[n].get("transport") in ("claude", "auto")
-                   for n in names if n in ("m365", "jira", "confluence", "bitbucket"))
+                   for n in names if n in provs and not provs[n].check)
     with ThreadPoolExecutor(max_workers=4) as pool:
         f_mcp = pool.submit(mcp_statuses) if need_mcp else None
-        f_gh = pool.submit(_github_check, cfg) if "github" in names and srcs["github"].get("enabled") else None
         f_llm = pool.submit(_llm_check, cfg, backend)
-        mcp = f_mcp.result() if f_mcp else {}
-        checks: list[Check] = []
-        for n in names:
-            s = srcs.get(n, {})
-            label = SOURCE_LABELS.get(n, n)
-            if n == "telegram":
-                checks.append(_telegram_check(s))
-            elif not s.get("enabled"):
-                fix = "placeholder, collector not built yet" if n == "discord" else f"to turn on: sources.{n}: true in personal.yaml"
-                checks.append(Check(n, label, OFF, "off", fix))
-            elif n == "claude_code":
-                checks.append(_sessions_check(n, Path(s["root"]).expanduser(), "*.jsonl", day))
-            elif n == "codex":
-                root = Path(s["root"]).expanduser()
-                checks.append(_sessions_check(n, root, "rollout-*.jsonl", day, [root, root.parent / "archived_sessions"]))
-            elif n == "git":
-                from .collectors.git import find_repos
+        ctx = CheckCtx(day, cfg, f_mcp.result() if f_mcp else {})
 
-                repos = find_repos(s.get("roots", []), int(s.get("max_depth", 2)))
-                checks.append(Check(n, label, OK if repos else FAIL, f"{len(repos)} repo(s) in {', '.join(s.get('roots', []))}",
-                                    None if repos else "set git.roots in personal.yaml"))
-            elif n == "browser":
-                root = Path(s["chrome_dir"]).expanduser()
-                hist = [h for h in root.glob("*/History")]
-                if not hist:
-                    checks.append(Check(n, label, FAIL, f"no Chrome history in {root}", "set browser.chrome_dir in personal.yaml"))
-                else:
-                    fresh = [h.parent.name for h in hist if h.stat().st_mtime >= day.start.timestamp()]
-                    checks.append(Check(n, label, OK if fresh else WARN,
-                                        f"Chrome: {len(hist)} profile(s), active today: {', '.join(fresh) or 'none'}"))
-            elif n == "github":
-                checks.append(f_gh.result())  # type: ignore[union-attr]
-            elif n in unreachable:
-                checks.append(_unreachable_check(n, s, unreachable[n]))
-            elif n in ("jira", "confluence", "bitbucket") and s.get("transport") == "api":
-                checks.append(_api_check(n, s))
-            elif n in ("m365", "jira", "confluence", "bitbucket"):
-                checks.append(_mcp_check(n, s, mcp))
+        def one(n: str) -> Check | None:
+            s, p = srcs.get(n, {}), provs.get(n)
+            if p is None:
+                return None
+            if p.check and p.check_when_off:
+                return p.check(n, s, ctx)
+            if not s.get("enabled"):
+                return Check(n, p.label, OFF, "off", p.off_fix or f"to turn on: sources.{n}: true in personal.yaml")
+            if p.check:
+                return p.check(n, s, ctx)
+            if n in unreachable:
+                return _unreachable_check(n, s, unreachable[n])
+            if s.get("transport") == "api":
+                return _api_check(n, s)
+            if s.get("transport"):
+                return _mcp_check(n, s, ctx.mcp)
+            return Check(n, p.label, OK, "on (this source has no readiness check)")
+
+        checks = [c for c in pool.map(one, names) if c is not None]
         checks.append(f_llm.result())
     return checks
 
@@ -394,8 +319,12 @@ def print_checklist(checks: list[Check], stream=sys.stderr) -> None:
             for i, line in enumerate(c.fix.splitlines()):
                 print(f"       {dim}{'→' if i == 0 else ' '} {line}{reset}", file=stream)
 
-    env = [c for c in checks if c.key in ENV_KEYS]
-    src = [c for c in checks if c.key not in ENV_KEYS]
+    def is_env(c: Check) -> bool:  # a provider's required binary (gitbin, youtrackbin) is environment too
+        return c.key in ENV_KEYS or (c.key.endswith("bin") and any(
+            p.requires_bin and c.key == p.requires_bin[0] + "bin" for p in sources.providers().values()))
+
+    env = [c for c in checks if is_env(c)]
+    src = [c for c in checks if not is_env(c)]
     print("Environment:", file=stream)
     for c in env:
         show(c)

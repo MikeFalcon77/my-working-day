@@ -1,50 +1,18 @@
-"""Teams broadcasts (@everyone / "colleagues, …" / channel posts) are not my time unless I replied."""
+"""Microsoft 365 post-processing: Teams broadcasts (messenger_common), meeting invitations, chat backfill."""
 
 from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
-from datetime import datetime, timedelta
 from typing import Any
 
 from ..models import SourceResult
+from .messenger_common import classify_broadcasts as _classify_broadcasts
 
-INCOMING = {"teams_received"}
-
-
-def is_broadcast(text: str, meta: dict[str, Any], patterns: list[str]) -> bool:
-    return bool(meta.get("channelUri")) or any(re.search(p, text, re.I) for p in patterns)
 
 
 def classify_broadcasts(res: SourceResult, src: dict[str, Any]) -> None:
-    patterns = src.get("broadcast_patterns") or []
-    if not patterns:
-        return
-    window = timedelta(hours=float(src.get("broadcast_reply_window_h", 3)))
-    my_ts_by_chat: dict[str, list[str]] = {}
-    for e in res.events:
-        if e.kind == "teams_message" and e.meta.get("chatId"):
-            my_ts_by_chat.setdefault(e.meta["chatId"], []).append(e.ts)
-    replied = ignored = 0
-    for e in res.events:
-        if e.kind not in INCOMING or not is_broadcast(f"{e.title} {e.body}", e.meta, patterns):
-            continue
-        limit = (datetime.fromisoformat(e.ts) + window).isoformat()
-        mine_after = [t for t in my_ts_by_chat.get(e.meta.get("chatId", ""), []) if e.ts < t <= limit]
-        if mine_after:
-            e.meta["broadcast"] = "replied"  # I engaged: a normal conversation, counts as my time
-            e.meta["my_reply_at"] = min(mine_after)
-            replied += 1
-        else:
-            e.kind = "teams_broadcast"
-            e.meta["broadcast"] = "ignored"
-            e.meta["context_only"] = True
-            ignored += 1
-    for e in res.events:  # my own messages in broadcast threads are mine: mark for the summary
-        if e.kind == "teams_message" and is_broadcast(f"{e.title} {e.body}", e.meta, patterns):
-            e.meta["broadcast"] = "mine"
-    if replied or ignored:
-        res.warnings.append(f"teams broadcasts: {ignored} without my reply (separate slot), {replied} replied")
+    _classify_broadcasts(res, src, label="teams")
 
 
 def _norm_subject(s: str) -> str:
@@ -60,8 +28,8 @@ def classify_invites(res: SourceResult) -> None:
     for e in res.events:
         subj, who = _norm_subject(e.title), (e.actor or "").lower()
         # same organizer + same (or near-identical: typo fixed in an update) subject
-        if e.kind == "email_received" and any(who == o and SequenceMatcher(None, subj, m).ratio() >= 0.9 for m, o in meetings):
-            e.kind = "email_invite"
+        if e.kind == "mail_received" and any(who == o and SequenceMatcher(None, subj, m).ratio() >= 0.9 for m, o in meetings):
+            e.kind = "mail_invite"
             e.meta["context_only"] = True
             n += 1
     if n:
@@ -87,7 +55,7 @@ def backfill_my_messages(res: SourceResult, src: dict[str, Any], cfg: dict[str, 
     `extra_chats` from config (ids or Teams links). All arguments derive from data/config.
     """
     import json
-    from datetime import datetime, timedelta
+    from datetime import timedelta
     from urllib.parse import quote
 
     from ..mcp_gateway import ToolCall, claude_server_prefix, objects_of
@@ -105,14 +73,14 @@ def backfill_my_messages(res: SourceResult, src: dict[str, Any], cfg: dict[str, 
             try:
                 for e in json.loads(f.read_text()).get("events", []):
                     c = (e.get("meta") or {}).get("chatId")
-                    if c and e.get("kind") == "teams_message":
+                    if c and e.get("kind") == "msg_sent":
                         registry[c] = max(registry.get(c, ""), f.parent.parent.name)
             except (OSError, ValueError):
                 continue
     keep_after = (day.start - timedelta(days=int(src.get("registry_days", 14)))).date().isoformat()
     today_chats = {e.meta.get("chatId") for e in res.events if e.meta.get("chatId")}
     for e in res.events:  # chats where I wrote today -> registry
-        if e.kind == "teams_message" and e.meta.get("chatId"):
+        if e.kind == "msg_sent" and e.meta.get("chatId"):
             registry[e.meta["chatId"]] = max(registry.get(e.meta["chatId"], ""), day.iso)
     extra = {c for c in (chat_id_from(x) for x in src.get("extra_chats", [])) if c}
     chats = sorted(today_chats | {c for c, d in registry.items() if d >= keep_after} | extra)
@@ -120,7 +88,7 @@ def backfill_my_messages(res: SourceResult, src: dict[str, Any], cfg: dict[str, 
         return
     read = claude_server_prefix(src.get("claude_server", "claude.ai Microsoft 365")) + "read_resource"
     outs = gw.call_many([ToolCall(read, {"uri": f"teams:///chats/{quote(c, safe='')}/messages"}) for c in chats], batch_size=2)
-    have = {str(e.meta.get("id")) for e in res.events if e.kind == "teams_message"}
+    have = {str(e.meta.get("id")) for e in res.events if e.kind == "msg_sent"}
     added, failed = 0, 0
     for chat, out in zip(chats, outs):
         if not out.ok:
@@ -136,7 +104,7 @@ def backfill_my_messages(res: SourceResult, src: dict[str, Any], cfg: dict[str, 
                 continue
             text = TAG_RE.sub(" ", m.get("bodyPreview") or m.get("summary") or "").strip()
             res.events.append(Event(
-                id=stable_id("m365", "teams_sent", m.get("id")), source="m365", kind="teams_message",
+                id=stable_id("m365", "teams_sent", m.get("id")), source="m365", kind="msg_sent",
                 ts=to_local_iso(ts), title=clip(text or "(no text)", 200), body=clip(text, 600),
                 url=m.get("webUrl"), actor=who, meta={"chatId": chat, "id": m.get("id"), "call": "chat_backfill"},
             ))

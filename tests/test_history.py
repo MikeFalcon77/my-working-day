@@ -20,7 +20,7 @@ def day_events(d: str, pr_action: str = "commented") -> list[Event]:
         ev(f"s-{d}", "claude_code", "ai_session", f"{d}T10:00:00+02:00", "[widgets] OIDC refactor",
            session_id="sess-1", project="widgets", branch="feat/ABC-12-oidc",
            agent_writes=[[f"{d}T10:05:00+02:00", "github", "gh pr comment 42 -R acme/widgets --body x"]]),
-        ev(f"c-{d}", "github", "comment", f"{d}T10:05:10+02:00", "commented on PR #42", repo="acme/widgets",
+        ev(f"c-{d}", "github", "pr_comment", f"{d}T10:05:10+02:00", "commented on PR #42", repo="acme/widgets",
            number=42, pr_title="feat: OIDC via toolkit", action=pr_action, agent_session=f"s-{d}",
            via_agent="claude_code: [widgets] OIDC refactor"),
         ev(f"a-{d}", "github", "pr_activity", f"{d}T09:00:00+02:00", "PR #42", repo="acme/widgets", number=42,
@@ -29,9 +29,9 @@ def day_events(d: str, pr_action: str = "commented") -> list[Event]:
            pr_title="fix: other", action="approved"),
         ev(f"o-{d}", "github", "pr_activity", f"{d}T11:00:00+02:00", "PR #7", repo="acme/widgets", number=7,
            state="open", author="someone", context_only=True),
-        ev(f"t-{d}", "m365", "teams_message", f"{d}T12:00:00+02:00",
+        ev(f"t-{d}", "m365", "msg_sent", f"{d}T12:00:00+02:00",
            "see https://github.com/acme/widgets/pull/42 and ABC-12, ADR-0009", chatId="19:abc@thread.v2"),
-        ev(f"j-{d}", "jira", "jira_change", f"{d}T13:00:00+02:00", "ABC-12 OIDC epic — status: Open → In Progress",
+        ev(f"j-{d}", "jira", "issue_change", f"{d}T13:00:00+02:00", "ABC-12 OIDC epic — status: Open → In Progress",
            issue="ABC-12", status="In Progress"),
         ev(f"m-{d}", "m365", "meeting", f"{d}T14:00:00+02:00", "RE: Team sync", attendance="attended", call_minutes=30),
     ]
@@ -104,7 +104,7 @@ def test_import_all_and_period(tmp_path):
     pr42 = next(x for x in p["work_items"] if x["key"] == "gh:acme/widgets#42")
     assert pr42["my_item"] is True and pr42["days_active"] == 2 and pr42["agent"] == 2
     assert [x["key"] for x in p["tails"]["my_open_prs"]] == ["gh:acme/widgets#42"]
-    assert [x["key"] for x in p["tails"]["jira_open"]] == ["jira:ABC-12"]
+    assert [x["key"] for x in p["tails"]["tickets_open"]] == ["jira:ABC-12"]
     assert p["meetings"][0]["n"] == 2 and p["meetings"][0]["minutes"] == 60
     assert p["days"][0]["window"] == [10.0, 23.5]
 
@@ -145,11 +145,11 @@ def test_reopen_is_not_authorship_and_opened_is_sticky(tmp_path):
 
     d = "2026-11-02"
     evs = [
-        ev("o1", "bitbucket", "bb_pr_opened", f"{d}T10:00:00+02:00", "PR", repo="P/r", pr=1, action="REOPENED",
+        ev("o1", "bitbucket", "pr_opened", f"{d}T10:00:00+02:00", "PR", repo="P/r", pr=1, action="REOPENED",
            author="Someone Else"),
-        ev("o2", "bitbucket", "bb_pr_opened", f"{d}T10:00:00+02:00", "PR", repo="P/r", pr=2, action="OPENED",
+        ev("o2", "bitbucket", "pr_opened", f"{d}T10:00:00+02:00", "PR", repo="P/r", pr=2, action="OPENED",
            author="Джон Доу"),
-        ev("o3", "bitbucket", "bb_pr_comment", f"{d}T11:00:00+02:00", "PR", repo="P/r", pr=2, action="COMMENTED",
+        ev("o3", "bitbucket", "pr_comment", f"{d}T11:00:00+02:00", "PR", repo="P/r", pr=2, action="COMMENTED",
            author="Джон Доу"),
     ]
     s = Store(tmp_path / "h.db")

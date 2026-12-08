@@ -5,7 +5,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-JIRA_KEY_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,9}-\d{1,6})\b")
+# Issue keys of trackers like Jira / YouTrack (ABC-123): tags of every event, filtered by known projects later.
+ISSUE_KEY_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,9}-\d{1,6})\b")
 
 
 def stable_id(source: str, *parts: Any) -> str:
@@ -35,7 +36,7 @@ class Event:
     meta: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        keys = set(JIRA_KEY_RE.findall(f"{self.title} {self.body} {self.meta.get('branch', '')}"))
+        keys = set(ISSUE_KEY_RE.findall(f"{self.title} {self.body} {self.meta.get('branch', '')}"))
         self.tags = sorted(set(self.tags) | keys)
 
     def to_dict(self) -> dict[str, Any]:

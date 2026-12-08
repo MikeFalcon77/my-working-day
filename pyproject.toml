@@ -11,6 +11,7 @@ dependencies = [
 
 [project.optional-dependencies]
 telegram = ["telethon>=1.36"]
+zulip = ["zulip==0.9.1"]  # python-zulip-api, pinned: its API changes between releases
 
 [project.scripts]
 mwd = "mwd.cli:main"

@@ -9,7 +9,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from . import sources
+from .sources.classes import BROWSER, CALENDAR, CODE_REVIEW, STATE_ROLES, TRACKER
 from .store import Store
+
+
+def _types(*roles: str) -> set[str]:
+    return {t for t, et in sources.entity_types().items() if et.role in roles}
 
 # Daily metrics taken from each day's stats.json, in display order.
 METRICS = [
@@ -25,10 +31,10 @@ METRICS = [
     ("ai_weighted", "AI tokens (weighted)", "tok"),
     ("ai_cache_hit", "AI: cache hit", "pct"),
 ]
-WORK_TYPES = ("gh_pr", "gh_issue", "bb_pr", "jira")
+WORK_ROLES = ("pr", "issue", "ticket")  # entity roles (Provider.entity_types) that are work items
 CLOSED_PR = {"merged", "closed", "declined"}
-CLOSED_JIRA = {"closed", "done", "resolved", "cancelled", "canceled", "rejected", "released", "verified",
-               "won't do", "won't fix", "duplicate"}
+CLOSED_TICKET = {"closed", "done", "resolved", "cancelled", "canceled", "rejected", "released", "verified",
+               "won't do", "won't fix", "duplicate", "fixed", "obsolete", "can't reproduce", "incomplete"}
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December"]
@@ -94,6 +100,7 @@ def entity_facts(rows: list[Any], me_login: str, me_name: str) -> dict[str, dict
     """Per entity, over ALL history: author, latest status, whether I opened it."""
     facts: dict[str, dict[str, Any]] = defaultdict(dict)
     me = {x.lower() for x in (me_login, me_name) if x}
+    ticket_sources = {n for n, p in sources.providers().items() if any(et.role == "ticket" for et in p.entity_types.values())}
     for r in rows:  # ordered by ts
         f = facts[r["entity_key"]]
         if r["role"] != "subject":
@@ -108,12 +115,17 @@ def entity_facts(rows: list[Any], me_login: str, me_name: str) -> dict[str, dict
             f["author"] = author
             f["mine"] = str(author).lower() in me
         state = None
-        if r["source"] == "jira" and m.get("status"):
+        k = sources.kind_of(r["kind"], r["source"])
+        cls, role = (k.cls, k.role) if k else ("", "")
+        action = str(m.get("action") or "").lower()
+        if r["source"] in ticket_sources and "resolved" in m:  # trackers that report it (YouTrack): any state name
+            f["resolved"] = bool(m["resolved"])
+        if r["source"] in ticket_sources and m.get("status"):
             state = str(m["status"])
-        elif m.get("action") in ("merged", "closed", "reopened") and r["kind"] in ("pr", "issue", "bb_pr_merged"):
-            state = "open" if m["action"] == "reopened" else m["action"]
-        elif r["kind"] in ("bb_pr_merged", "bb_pr_declined"):
-            state = r["kind"].removeprefix("bb_pr_")
+        elif cls == CODE_REVIEW and role in STATE_ROLES:  # pr_merged / pr_closed
+            state = STATE_ROLES[role]
+        elif cls in (CODE_REVIEW, TRACKER) and role in ("opened", "created", "change") and action in ("closed", "reopened"):
+            state = "open" if action == "reopened" else "closed"
         elif m.get("state"):
             state = str(m["state"])
         if state:
@@ -142,7 +154,7 @@ def build_period(store: Store, period: Period, cfg: dict[str, Any], today: date 
         if not r["mine"]:
             cell["ctx"] += 1
             p["ctx"] += 1
-        elif r["source"] == "browser":
+        elif getattr(sources.kind_of(r["kind"], r["source"]), "cls", None) == BROWSER:
             cell["view"] += 1
             p["view"] += 1
         else:
@@ -150,7 +162,9 @@ def build_period(store: Store, period: Period, cfg: dict[str, Any], today: date 
             p["act"] += 1
             p["agent"] += int(bool(r["via_agent"]))
     keys = list(per)
-    facts = entity_facts(store.entity_events(k for k in keys if k.split(":")[0] in ("gh", "bb", "jira")),
+    work_prefixes, pr_prefixes = sources.prefixes(*WORK_ROLES), sources.prefixes("pr")
+    pr_sources = {n for n, p in sources.providers().items() if any(et.role == "pr" for et in p.entity_types.values())}
+    facts = entity_facts(store.entity_events(k for k in keys if k.split(":")[0] in work_prefixes),
                          ident.get("github_login", ""), ident.get("name", ""))
 
     # ---- own vs others' PR actions per day ----
@@ -158,8 +172,8 @@ def build_period(store: Store, period: Period, cfg: dict[str, Any], today: date 
     rev_by_day: dict[str, int] = defaultdict(int)
     seen: set[tuple[str, str]] = set()
     for r in ee:
-        if r["mine"] and r["role"] == "subject" and r["source"] in ("github", "bitbucket") and \
-                r["entity_key"].split(":")[0] in ("gh", "bb") and (r["date"], r["event_id"]) not in seen:
+        if r["mine"] and r["role"] == "subject" and r["source"] in pr_sources and \
+                r["entity_key"].split(":")[0] in pr_prefixes and (r["date"], r["event_id"]) not in seen:
             f = facts.get(r["entity_key"], {})
             if "mine" not in f:
                 continue
@@ -218,23 +232,25 @@ def build_period(store: Store, period: Period, cfg: dict[str, Any], today: date 
             "first_date": first, "last_date": last,
             "lifetime_days": (date.fromisoformat(last) - date.fromisoformat(first)).days + 1 if first and last else None,
             "status": f.get("status"), "author": f.get("author"), "my_item": f.get("mine"),
+            **({"resolved": f["resolved"]} if "resolved" in f else {}),
             "links": [{"key": b, "n": n, "title": (titles.get(b)["title"] if titles.get(b) else "") or ""}
                       for n, b in sorted(neigh.get(k, []), reverse=True)[:6]],
         }
 
-    work = [ent(k) for k in keys if (titles.get(k)["type"] if titles.get(k) else "") in WORK_TYPES
+    work_types = _types(*WORK_ROLES)
+    work = [ent(k) for k in keys if (titles.get(k)["type"] if titles.get(k) else "") in work_types
             and (per[k]["act"] or per[k]["view"])]
     work.sort(key=lambda x: (-x["days_active"], -x["act"], -x["view"], x["key"]))
 
     repos = [ent(k) for k in keys if k.startswith("repo:") and per[k]["act"]]
     repos.sort(key=lambda x: (-x["days_active"], -x["act"]))
-    chats = [ent(k) for k in keys if k.split(":")[0] in ("teams", "tg") and per[k]["act"]]
+    chats = [ent(k) for k in keys if k.split(":")[0] in sources.prefixes("chat") and per[k]["act"]]
     chats.sort(key=lambda x: (-x["act"], x["key"]))
 
     # ---- meetings by series ----
     series: dict[str, dict[str, Any]] = {}
     for r in events:
-        if r["kind"] != "meeting":
+        if getattr(sources.kind_of(r["kind"], r["source"]), "cls", None) != CALENDAR:
             continue
         m = _meta(r)
         if r["ts"] and datetime.fromisoformat(r["ts"]).date() > today:
@@ -254,18 +270,19 @@ def build_period(store: Store, period: Period, cfg: dict[str, Any], today: date 
 
     # ---- tails: open items, judged at the period end ----
     ref = min(period.end, today)
-    my_open, jira_open = [], []
+    my_open, tickets_open = [], []
+    pr_types, ticket_types = _types("pr"), _types("ticket")
     for x in work:
         last_mine = max((d for d, c in x["days"].items() if c["act"]), default=None)
         x["last_mine"] = last_mine
         x["idle_days"] = (ref - date.fromisoformat(last_mine)).days if last_mine else None
         st = (x["status"] or "").lower()
-        if x["type"] in ("gh_pr", "bb_pr") and x["my_item"] and st not in CLOSED_PR:
+        if x["type"] in pr_types and x["my_item"] and st not in CLOSED_PR:
             my_open.append(x)
-        elif x["type"] == "jira" and x["act"] and st and st not in CLOSED_JIRA:
-            jira_open.append(x)
+        elif x["type"] in ticket_types and x["act"] and st and st not in CLOSED_TICKET and not x.get("resolved"):
+            tickets_open.append(x)
     my_open.sort(key=lambda x: -(x["idle_days"] or 0))
-    jira_open.sort(key=lambda x: -(x["idle_days"] or 0))
+    tickets_open.sort(key=lambda x: -(x["idle_days"] or 0))
 
     return {
         "ai": ai_period(day_rows),
@@ -277,7 +294,7 @@ def build_period(store: Store, period: Period, cfg: dict[str, Any], today: date 
         "days": days, "totals": totals,
         "days_with_data": sum(d["has_data"] for d in days), "worked_days": sum(d["worked"] for d in days),
         "work_items": work, "repos": repos, "chats": chats, "meetings": meetings,
-        "tails": {"my_open_prs": my_open, "jira_open": jira_open},
+        "tails": {"my_open_prs": my_open, "tickets_open": tickets_open},
         "pr_split": {"own": sum(own_by_day.values()), "others": sum(rev_by_day.values())},
         "usual_hours": usual_hours(ident.get("usual_hours")),
     }

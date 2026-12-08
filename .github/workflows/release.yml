@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Check tag matches version
+        run: |
+          VERSION=$(python3 -c 'import re;print(re.search(r"\"(.+)\"", open("src/mwd/__init__.py").read()).group(1))')
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match __version__ $VERSION"; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: |
+          uv sync --extra telegram --extra zulip --group dev
+          uv run --group dev pytest
+
+      - name: Build archive
+        run: ./packaging/build-dist.sh
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/mwd-$VERSION.zip" "dist/mwd-$VERSION-py3-none-any.whl" \
+            --title "mwd $VERSION" --generate-notes

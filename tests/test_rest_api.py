@@ -10,7 +10,7 @@ import pytest
 
 from mwd import checks, rest_api
 from mwd.collectors import bitbucket, jira
-from mwd.entities import BB_URL_RE
+from mwd.collectors.bitbucket import BB_URL_RE
 from mwd.mcp_gateway import Gateway, ToolCall
 from mwd.personal import _apply_services
 from mwd.timeutil import Day
@@ -94,7 +94,7 @@ def test_jira_collector_over_api(monkeypatch):
     cfg = {"identity": {"email": "ivan@example.com"}, "mcp_fetcher": {}, "_context_events": []}
     res = jira.collect(Day.parse("2026-11-10"), src, cfg)
     kinds = sorted(e.kind for e in res.events)
-    assert kinds == ["jira_change", "jira_comment"], res.warnings
+    assert kinds == ["issue_change", "issue_comment"], res.warnings
     assert res.events[0].url == "https://jira.example.com/browse/ABC-1"
 
 

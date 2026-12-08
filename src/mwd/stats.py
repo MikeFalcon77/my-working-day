@@ -7,16 +7,11 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
+from . import sources
 from .ai_usage import aggregate_day
 from .models import Event
+from .sources.classes import AI, BROWSER, CALENDAR, CODE_REVIEW, KINDS, MAIL, MESSENGER, TRACKER, VCS, WIKI, kinds
 from .timeutil import Day
-
-SOURCE_ORDER = ["m365", "jira", "confluence", "git", "github", "bitbucket", "claude_code", "codex", "telegram", "browser", "discord"]
-SOURCE_LABELS = {
-    "m365": "Teams / Outlook", "jira": "Jira", "confluence": "Confluence", "github": "GitHub",
-    "bitbucket": "Bitbucket", "git": "Git (local)", "claude_code": "Claude Code", "codex": "Codex",
-    "telegram": "Telegram", "browser": "Browser", "discord": "Discord",
-}
 
 
 def _dt(s: str) -> datetime:
@@ -37,27 +32,25 @@ def _minutes(iv: list[tuple[datetime, datetime]]) -> int:
     return round(sum((b - a).total_seconds() for a, b in merge_intervals(iv)) / 60)
 
 
-# Things others did or sent me: context, never "my activity".
-INCOMING_KINDS = {"email_received", "email_notification", "email_invite", "email_calendar_reply", "teams_received", "teams_broadcast", "tg_received",
-                  "jira_activity", "bb_pr_activity", "pr_activity", "issue_activity", "confluence_page"}
-
-
 def is_my_action(e: Event) -> bool:
-    if e.meta.get("context_only") or e.meta.get("ts_missing") or e.kind in INCOMING_KINDS:
+    """Things others did or sent me (Kind.mine = False) are context, never "my activity"."""
+    k = sources.kind_of(e)
+    if e.meta.get("context_only") or e.meta.get("ts_missing") or (k is not None and not k.mine):
         return False
-    if e.kind == "meeting":
+    if k is not None and k.cls == CALENDAR:
         return e.meta.get("attendance") == "attended"
     return True
 
 
-def workstream_key(e: Event, jira_projects: set[str] | None = None) -> str:
-    """Jira issue > repo/project > chat > source. Browser views map to the same keys as actions."""
+def workstream_key(e: Event, projects: set[str] | None = None) -> str:
+    """Tracker issue key > repo/project > chat > source. Browser views map to the same keys as actions."""
     page = e.meta.get("page")
-    if e.kind in ("gh_view", "bb_pr_view") and page:
-        return str(page).split("#")[0].split("/")[-1]  # "acme/widgets#5853" -> widgets
+    k = sources.kind_of(e)
+    if k and k.cls == BROWSER and page and (k.target_cls == CODE_REVIEW or re.fullmatch(r"[^#\s]+/[^#\s]+#\d+", str(page))):
+        return str(page).split("#")[0].split("/")[-1]  # PR or repo issue "acme/widgets#5853" -> widgets
     keys = [t for t in e.tags if re.fullmatch(r"[A-Z][A-Z0-9]+-\d+", t)]
-    if jira_projects is not None:  # only real Jira projects; ADR-0011, RFC-2119, ISO-8601 are not issues
-        keys = [k for k in keys if k.split("-")[0] in jira_projects]
+    if projects is not None:  # only real tracker projects; ADR-0011, RFC-2119, ISO-8601 are not issues
+        keys = [k for k in keys if k.split("-")[0] in projects]
     if keys:
         return keys[0]
     for k in ("project", "repo"):
@@ -71,8 +64,29 @@ def workstream_key(e: Event, jira_projects: set[str] | None = None) -> str:
     return e.source
 
 
-def known_jira_projects(events: list[Event], extra: list[str] | None = None) -> set[str]:
-    found = {t.split("-")[0] for e in events if e.source == "jira" or e.kind == "jira_view" for t in e.tags}
+def known_projects(events: list[Event], extra: list[str] | None = None) -> set[str]:
+    """Project keys of issue-key trackers (Jira, YouTrack…): from their events and browser views of them.
+    Bare ("ABC") and qualified by the tracker's entity prefix ("jira:ABC"), see sources.owns."""
+    trackers = sources.issue_key_sources()
+
+    def tracker_of(e: Event) -> str | None:
+        if e.source in trackers:
+            return e.source
+        k = sources.kind_of(e)
+        site = e.meta.get("site")
+        return site if k and k.cls == BROWSER and site in trackers else None
+
+    found: set[str] = set()
+    for e in events:
+        t = tracker_of(e)
+        if t is None:
+            continue
+        pre = sources.ticket_prefix(t)
+        # the issue the event is about — not keys mentioned in its text ("blocked by PRJ-7" in a Jira comment)
+        key = str(e.meta.get("issue") if e.source == t else e.meta.get("page") or "")
+        if re.fullmatch(r"[A-Z][A-Z0-9]+-\d+", key):
+            proj = key.split("-")[0]
+            found |= {proj, f"{pre}:{proj}"} if pre else {proj}
     return found | set(extra or [])
 
 
@@ -87,14 +101,19 @@ def subtract(iv: list[tuple[datetime, datetime]], cut: list[tuple[datetime, date
 
 
 def compute_stats(day: Day, events: list[Event], now: datetime | None = None,
-                  jira_projects: list[str] | None = None, point_minutes: float = 3) -> dict[str, Any]:
+                  projects: list[str] | None = None, point_minutes: float = 3) -> dict[str, Any]:
     now = now or datetime.now().astimezone()
-    meetings = [e for e in events if e.kind == "meeting" and e.end and not skipped(e)]
+    meeting_k, session_k = kinds(cls=CALENDAR), kinds(cls=AI)
+
+    def is_view(e: Event) -> bool:
+        k = sources.kind_of(e)
+        return bool(k and k.cls == BROWSER)
+    meetings = [e for e in events if e.kind in meeting_k and e.end and not skipped(e)]
     attended = [e for e in meetings if e.meta.get("attendance") == "attended"]
     unknown = [e for e in meetings if e.meta.get("attendance", "unknown") == "unknown"]
     upcoming = [e for e in unknown if _dt(e.ts) >= now]
     unknown = [e for e in unknown if _dt(e.ts) < now]
-    missed = [e for e in events if e.kind == "meeting" and (e.meta.get("attendance") == "not_attended" or
+    missed = [e for e in events if e.kind in meeting_k and (e.meta.get("attendance") == "not_attended" or
                                                           e.meta.get("my_response") == "declined")]
     meeting_iv = [iv for iv in (_clip(day, *_actual(e)) for e in attended) if iv]
     # Unverified slots: only the part already passed, minus time confirmed in another call.
@@ -102,7 +121,7 @@ def compute_stats(day: Day, events: list[Event], now: datetime | None = None,
     unknown_iv = subtract(unknown_iv, meeting_iv)
     ai_iv = [
         (_dt(a), max(_dt(b), _dt(a) + timedelta(minutes=1)))
-        for e in events if e.kind == "ai_session"
+        for e in events if e.kind in session_k
         for a, b in e.meta.get("spans", [])
     ]
     by_kind = Counter(e.kind for e in events)
@@ -113,27 +132,29 @@ def compute_stats(day: Day, events: list[Event], now: datetime | None = None,
     point = timedelta(minutes=point_minutes)
     active_iv = list(ai_iv) + list(meeting_iv)
     for e in mine:
-        if e.kind in ("ai_session", "meeting"):
+        if e.kind in session_k | meeting_k:
             continue
         a = _dt(e.ts)
-        b = _dt(e.end) if e.end and e.source == "browser" else a + point
+        b = _dt(e.end) if e.end and is_view(e) else a + point
         if b > a:
             active_iv.append((a, min(b, now)))
     active_iv = [iv for iv in (_clip(day, a, b) for a, b in active_iv if b > a) if iv]
-    spans = [_actual(e) if e.kind == "meeting" else (_dt(e.ts), _dt(e.end) if e.end else _dt(e.ts)) for e in mine]
+    spans = [_actual(e) if e.kind in meeting_k else (_dt(e.ts), _dt(e.end) if e.end else _dt(e.ts)) for e in mine]
     active = [t for a, b in spans for t in (a, b)]
     active = [t for t in active if day.contains(t) and t <= now]
-    projects = known_jira_projects(events, jira_projects)
+    known = known_projects(events, projects)
     streams: dict[str, list[str]] = defaultdict(list)
     for e in events:
-        streams[workstream_key(e, projects)].append(e.id)
+        streams[workstream_key(e, known)].append(e.id)
     # Context switches: changes of work stream between consecutive events of mine.
-    seq = [workstream_key(e, projects) for e in sorted(mine, key=lambda e: e.ts) if e.kind != "meeting"]
+    seq = [workstream_key(e, known) for e in sorted(mine, key=lambda e: e.ts) if e.kind not in meeting_k]
     switches = sum(1 for a, b in zip(seq, seq[1:]) if a != b)
-    pr_kinds = ("pr", "pr_review", "pr_review_comment")
-    bb_kinds = ("bb_pr_opened", "bb_pr_merged", "bb_pr_declined", "bb_pr_approved", "bb_pr_review", "bb_pr_comment",
-                "bb_pr_push", "bb_pr_updated")
-    my_prs = {(e.meta.get("repo"), e.meta.get("number") or e.meta.get("pr")) for e in mine if e.kind in pr_kinds + bb_kinds}
+    pr_k = {k.name for k in KINDS.values() if k.pr_action}
+    my_prs = {(e.meta.get("repo"), e.meta.get("number") or e.meta.get("pr")) for e in mine if e.kind in pr_k}
+
+    def count(*roles: str, cls: str) -> int:
+        return sum(by_kind.get(k, 0) for k in kinds(*roles, cls=cls))
+
     out = {
         "meeting_minutes": _minutes(meeting_iv),
         "meeting_minutes_unknown": _minutes(unknown_iv),
@@ -144,23 +165,24 @@ def compute_stats(day: Day, events: list[Event], now: datetime | None = None,
         "meetings_missed": len(missed),
         "active_minutes": _minutes(active_iv),
         "ai_minutes": _minutes(ai_iv),
-        "ai_sessions": by_kind.get("ai_session", 0),
-        "ai_prompts": sum(e.meta.get("n_prompts", 0) for e in events if e.kind == "ai_session"),
-        "messages_sent": by_kind.get("teams_message", 0) + by_kind.get("tg_sent", 0),
-        "emails_sent": by_kind.get("email_sent", 0),
-        "emails_received": by_kind.get("email_received", 0),
-        "emails_received_unread": sum(1 for e in events if e.kind == "email_received" and e.meta.get("unread")),
-        "email_notifications": by_kind.get("email_notification", 0),
-        "teams_broadcasts": by_kind.get("teams_broadcast", 0),
-        "teams_broadcasts_replied": sum(1 for e in events if e.meta.get("broadcast") == "replied"),
-        "commits": by_kind.get("commit", 0),
+        "ai_sessions": count("session", cls=AI),
+        "ai_prompts": sum(e.meta.get("n_prompts", 0) for e in events if e.kind in session_k),
+        "messages_sent": count("sent", cls=MESSENGER),
+        "emails_sent": count("sent", cls=MAIL),
+        "emails_received": count("received", cls=MAIL),
+        "emails_received_unread": sum(1 for e in events if e.kind == "mail_received" and e.meta.get("unread")),
+        "email_notifications": count("notification", cls=MAIL),
+        "broadcasts": count("broadcast", cls=MESSENGER),
+        "broadcasts_replied": sum(1 for e in events if e.meta.get("broadcast") == "replied"),
+        "commits": count("commit", cls=VCS),
         "prs": len(my_prs),
-        "pr_actions": sum(1 for e in mine if e.kind in pr_kinds + bb_kinds),
+        "pr_actions": sum(1 for e in mine if e.kind in pr_k),
         "writes_via_agent": sum(1 for e in mine if e.meta.get("via_agent")),
-        "jira_issues": len({e.meta.get("issue") for e in events if e.kind in ("jira_change", "jira_comment")}),
-        "jira_viewed": len({e.meta.get("page") for e in events if e.kind == "jira_view"}),
-        "browser_minutes": round(sum(e.meta.get("dwell_min", 0) for e in events if e.source == "browser")),
-        "pages": by_kind.get("confluence_page", 0),
+        "issues_touched": len({(e.source, e.meta.get("issue")) for e in events
+                               if e.kind in kinds("created", "change", "comment", cls=TRACKER)}),
+        "issues_viewed": len({(e.meta.get("site"), e.meta.get("page")) for e in events if e.kind == "issue_view"}),
+        "browser_minutes": round(sum(e.meta.get("dwell_min", 0) for e in events if is_view(e))),
+        "pages": count("edit", "comment", "activity", cls=WIKI),
         "first_activity": min(active).isoformat(timespec="minutes") if active else None,
         "last_activity": max(active).isoformat(timespec="minutes") if active else None,
         "context_switches": switches,
