@@ -28,7 +28,9 @@ sources:                                  # true = on, false = off
   jira: true                              # server addresses and access method are in the jira/confluence/bitbucket blocks below
   confluence: true
   bitbucket: true
+  youtrack: false                         # through the `youtrack` CLI: youtrack auth login <address>
   telegram: false
+  zulip: false                            # needs ~/.zuliprc (Zulip → Personal settings → Download zuliprc)
   discord: false
 
 git:
@@ -80,3 +82,17 @@ telegram:                                 # only chats where I wrote that day ar
   people_from_repos: []                   # "project people": GitHub accounts, e.g. org/repo
   people_local_repos: []                  # "project people": commit authors of a local repo
   include_incoming: false                 # also count incoming messages in these chats
+
+youtrack:
+  url: https://example.youtrack.cloud     # links and browser history; the CLI decides which server it reads
+  # server: work                          # a `youtrack instance list` alias; default: the CLI's active instance
+  projects: []                            # your project keys, e.g. [PRJ]
+  # candidate_query: "for: me or reporter: me"   # others' activity on these issues = context
+  # status_field: State
+
+zulip:
+  zuliprc: ~/.zuliprc
+  include_groups: []                      # channels that count; empty = every conversation where I wrote
+  include_people: []                      # 1:1 chats (e-mail name) when the allowlist is on
+  exclude_chats: []
+  include_incoming: false                 # also others' messages in those conversations
