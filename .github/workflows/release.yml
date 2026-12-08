@@ -1,8 +1,10 @@
 name: Release
 
+# Publish a release (GitHub UI: Releases → Draft a new release → tag vX.Y.Z → Publish, or
+# `gh release create vX.Y.Z --generate-notes`); this workflow then attaches the install archive and the wheel.
 on:
-  push:
-    tags: ['v*']
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -31,10 +33,9 @@ jobs:
       - name: Build archive
         run: ./packaging/build-dist.sh
 
-      - name: Publish release
+      - name: Attach files to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            "dist/mwd-$VERSION.zip" "dist/mwd-$VERSION-py3-none-any.whl" \
-            --title "mwd $VERSION" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" \
+            "dist/mwd-$VERSION.zip" "dist/mwd-$VERSION-py3-none-any.whl" --clobber

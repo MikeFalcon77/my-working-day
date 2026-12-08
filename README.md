@@ -385,9 +385,16 @@ uv build                       # dist/*.whl and *.tar.gz
 ./packaging/build-dist.sh      # install archive: dist/mwd-<version>.zip
 ```
 
-Releasing: bump `__version__` in `src/mwd/__init__.py`, commit, then push a matching tag
-(`git tag v0.3.0 && git push origin v0.3.0`). The `Release` workflow runs the tests, builds the
-archive and publishes a GitHub Release with `mwd-<version>.zip` and the wheel.
+Releasing:
+1. Bump `__version__` in `src/mwd/__init__.py`, commit and push to `main`.
+2. Publish a release with the matching tag: GitHub → Releases → **Draft a new release** → tag `v<version>`
+   (create it on `main`) → **Generate release notes** → **Publish release**; or from a terminal:
+   `gh release create v<version> --generate-notes`.
+3. The `Release` workflow checks that the tag matches `__version__`, runs the tests, builds the archive and
+   attaches `mwd-<version>.zip` and the wheel to the release (a few minutes).
+
+A draft does not start the workflow (only publishing does). If the workflow fails, the release stays
+without files: fix the problem, then delete the release and its tag and publish again.
 
 Layout: `src/mwd/collectors/` — one collector per source, each with its `PROVIDER`; `sources/` —
 source classes and the provider registry; `mcp_gateway.py` — runs the fixed MCP calls; `rest_api.py` —
