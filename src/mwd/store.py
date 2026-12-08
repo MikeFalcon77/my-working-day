@@ -13,9 +13,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import sources as registry
 from .entities import extract_day
 from .models import Event
-from .stats import is_my_action, known_jira_projects
+from .stats import is_my_action, known_projects
 from .timeutil import Day
 
 SCHEMA_VERSION = 1
@@ -63,13 +64,22 @@ class Store:
         self.db.close()
 
     # ---------- write ----------
-    def jira_projects(self, extra: Iterable[str] = ()) -> set[str]:
-        rows = self.db.execute("SELECT DISTINCT key FROM entities WHERE type = 'jira'").fetchall()
-        return {r["key"].split(":", 1)[1].split("-")[0] for r in rows} | set(extra)
+    def projects(self, extra: Iterable[str] = ()) -> set[str]:
+        """Project keys of issue-key trackers seen in history (entity types with role ticket: jira, …)."""
+        types = sorted(t for t, et in registry.entity_types().items() if et.role == "ticket")
+        # only tickets some event was about (role subject): a mere mention must not make ABC a tracker's project
+        rows = self.db.execute(
+            f"SELECT DISTINCT e.key FROM entities e JOIN event_entities ee ON ee.entity_key = e.key "
+            f"WHERE ee.role = 'subject' AND e.type IN ({','.join('?' * len(types))})", types).fetchall() if types else []
+        out = set(extra)
+        for r in rows:  # jira:ABC-12 -> ABC and jira:ABC (whose project it is: sources.owns)
+            pre, key = r["key"].split(":", 1)
+            out |= {key.split("-")[0], f"{pre}:{key.split('-')[0]}"}
+        return out
 
     def save_day(self, day: Day, events: list[Event], stats: dict[str, Any] | None, summary: dict[str, Any] | None,
-                 sources: dict[str, str], jira_projects: set[str]) -> int:
-        links = extract_day(events, jira_projects | known_jira_projects(events))
+                 sources: dict[str, str], projects: set[str]) -> int:
+        links = extract_day(events, projects | known_projects(events))
         d = day.iso
         with self.db:
             # Keys this day linked before: their first/last dates may change when the day is replaced.
@@ -211,7 +221,7 @@ def import_all(store: Store, data_dir: Path, day_start: str, extra_projects: Ite
         except Exception as e:  # noqa: BLE001
             out.append((p.name, 0, f"{type(e).__name__}: {e}"))
     # Jira projects are global: a key seen in Jira on one day makes it an issue on every day.
-    projects = store.jira_projects(extra_projects).union(*(known_jira_projects(evs) for _, evs, *_ in loaded))
+    projects = store.projects(extra_projects).union(*(known_projects(evs) for _, evs, *_ in loaded))
     for day, events, stats, summary, sources in loaded:
         try:
             out.append((day.iso, len(events), store.save_day(day, events, stats, summary, sources, projects)))

@@ -1,11 +1,14 @@
-"""Config-driven collector for any MCP server (M365, Jira, Confluence, Bitbucket, ...)."""
+"""Config-driven collector for any MCP server (M365, Jira, Confluence, Bitbucket, ...).
+
+A provider may pass `post` to make_collector: product-specific enrichment after the calls (M365: chat
+backfill, broadcasts, invitations, meeting attendance). It runs only when some call succeeded."""
 
 from __future__ import annotations
 
 import re
 
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
 from ..config import render_template
@@ -18,14 +21,18 @@ EMPTY_WINDOW_RE = re.compile(r'"graphErrorCode":\s*"BadRequest"|graphErrorCode.{
 PAGINATION_KEYS = {"nextOffset", "nextCursor", "totalResultCount", "moreResults", "note"}
 
 
-def make_collector(source: str):
+PostFn = Callable[[SourceResult, dict[str, Any], dict[str, Any], Gateway, Day], None]
+
+
+def make_collector(source: str, post: PostFn | None = None):
     def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
-        return collect_mcp(source, day, src, cfg)
+        return collect_mcp(source, day, src, cfg, post)
 
     return collect
 
 
-def collect_mcp(source: str, day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
+def collect_mcp(source: str, day: Day, src: dict[str, Any], cfg: dict[str, Any],
+                post: PostFn | None = None) -> SourceResult:
     calls_cfg: list[dict[str, Any]] = src.get("calls", [])
     if not calls_cfg:
         return SourceResult(source, status="error", warnings=["no calls configured — run `mwd probe` and fill config"])
@@ -94,25 +101,8 @@ def collect_mcp(source: str, day: Day, src: dict[str, Any], cfg: dict[str, Any])
             if ev and ev.id not in seen:
                 seen.add(ev.id)
                 res.events.append(ev)
-    if source == "m365" and any_ok:
-        from .m365_teams import backfill_my_messages, classify_broadcasts, classify_invites
-
-        if src.get("chat_backfill", True):
-            try:
-                backfill_my_messages(res, src, cfg, gw, day)
-            except Exception as e:  # noqa: BLE001
-                res.warnings.append(f"chat backfill failed: {type(e).__name__}: {e}")
-                res.status = "partial"
-        classify_broadcasts(res, src)
-        classify_invites(res)
-    if source == "m365" and src.get("attendance", True) and any_ok:
-        from .m365_meetings import enrich_attendance
-
-        try:
-            enrich_attendance(res, src, cfg, gw)
-        except Exception as e:  # noqa: BLE001 - attendance is best-effort enrichment
-            res.warnings.append(f"attendance NOT checked: {type(e).__name__}: {e}")
-            res.status = "partial"
+    if post and any_ok:
+        post(res, src, cfg, gw, day)
     mark_bulk(res, int(src.get("bulk_threshold", 0)))
     if not any_ok:
         res.status = "error"

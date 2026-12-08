@@ -98,11 +98,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
   </section>
 
   <section class="card">
-    <h2>Work items <span class="it-ws">PRs, issues, Jira — by days touched</span></h2>
+    <h2>Work items <span class="it-ws">PRs, issues, tickets — by days touched</span></h2>
     <div class="filters">
       <input id="q" type="search" placeholder="Search by title or key…">
-      <select id="ftype"><option value="">All types</option><option value="gh_pr">GitHub PR</option>
-        <option value="gh_issue">GitHub issue</option><option value="bb_pr">Bitbucket PR</option><option value="jira">Jira</option></select>
+      <select id="ftype"><option value="">All types</option></select>
       <select id="fmode"><option value="">Actions and views</option><option value="act">Only with my actions</option>
         <option value="mine">Only my PRs</option></select>
     </div>
@@ -122,7 +121,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 
   <section class="grid2">
     <div class="card"><h2>My open PRs</h2><ul class="items" id="my-open"></ul></div>
-    <div class="card"><h2>Jira: changed but not closed</h2><ul class="items" id="jira-open"></ul></div>
+    <div class="card"><h2><span id="tickets-label">Tickets</span>: changed but not closed</h2><ul class="items" id="tickets-open"></ul></div>
   </section>
 
   <section class="grid2">
@@ -155,7 +154,15 @@ const fmtVal = (v, unit) => v == null ? '—' : unit === 'min' ? fmtMin(v) : uni
 const dm = iso => `${iso.slice(8,10)}.${iso.slice(5,7)}`;
 const hh = h => { if (h == null) return '—'; const m = Math.round(h * 60); const H = Math.floor(m / 60);
   return `${String(H % 24).padStart(2,'0')}:${String(m % 60).padStart(2,'0')}${H >= 24 ? '⁺¹' : ''}`; };
-const TYPE = {gh_pr: 'PR', gh_issue: 'issue', bb_pr: 'BB PR', jira: 'Jira'};
+// Entity types come from the providers (render.py): gh_pr, gh_issue, bb_pr, jira, … with role pr|issue|ticket|chat.
+const ET = P.entity_types || {};
+const TYPE = Object.fromEntries(Object.entries(ET).map(([t, x]) => [t, x.short]));
+// filters and captions: only the types this period has (a Jira user's page does not offer YouTrack)
+const PRESENT = new Set(P.types_present || Object.keys(ET));
+const WORK = Object.entries(ET).filter(([t, x]) => ['pr', 'issue', 'ticket'].includes(x.role) && PRESENT.has(t));
+$('ftype').innerHTML += WORK.map(([t, x]) => `<option value="${esc(t)}">${esc(x.label)}</option>`).join('');
+$('tickets-label').textContent = WORK.filter(([, x]) => x.role === 'ticket').map(([, x]) => x.label).join(' / ') || 'Tickets';
+const PREFIX_RE = new RegExp('^(?:' + [...new Set(Object.values(ET).map(x => x.prefix)), 'meeting'].join('|') + '):');
 const DAYS = P.days;
 
 // ---------- header
@@ -299,7 +306,7 @@ $('trend-note').textContent = 'each chart has its own scale · hover a bar';
 // ---------- entities table with day heat cells
 const DATA_DAYS = new Set(DAYS.filter(d => d.has_data).map(d => d.date));
 $('heat-th').innerHTML = `<div class="heat-head">${DAYS.map(d => `<span title="${dm(d.date)}">${n <= 10 ? d.weekday.slice(0,2) : d.date.slice(8)}</span>`).join('')}</div>`;
-function shortKey(k) { return k.replace(/^gh:[^/]+\//, '').replace(/^bb:/, '').replace(/^jira:/, '').replace(/^meeting:/, ''); }
+function shortKey(k) { return k.replace(/^gh:[^/]+\//, '').replace(PREFIX_RE, ''); }
 function heat(x) {
   return `<div class="heat">${DAYS.map(d => {
     const c = x.days[d.date];
@@ -312,7 +319,7 @@ function heat(x) {
 const STATUS = {merged: 'merged', closed: 'closed', declined: 'declined', open: 'open'};
 function status(x) {
   const s = x.status ? (STATUS[x.status] || x.status) : '';
-  const own = x.type === 'jira' ? '' : x.my_item === true ? '<span class="badge mine">mine</span> ' : x.my_item === false ? `<span class="badge" title="author">${esc(x.author)}</span> ` : '';
+  const own = (ET[x.type] || {}).role === 'ticket' ? '' : x.my_item === true ? '<span class="badge mine">mine</span> ' : x.my_item === false ? `<span class="badge" title="author">${esc(x.author)}</span> ` : '';
   return own + (s ? `<span class="badge">${esc(s)}</span>` : '');
 }
 let limit = 40;
@@ -359,7 +366,7 @@ function tail(id, arr, empty) {
     : `<li class="empty">${empty}</li>`;
 }
 tail('my-open', P.tails.my_open_prs, 'No open PRs of mine');
-tail('jira-open', P.tails.jira_open, 'None');
+tail('tickets-open', P.tails.tickets_open, 'None');
 
 // ---------- meetings
 $('meetings').innerHTML = P.meetings.map(m => `<tr><td>${esc(m.title)}</td><td class="num">${m.n}</td>`

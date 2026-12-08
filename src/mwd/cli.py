@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, sources
 from .cache import Cache
 from .checks import FAIL, print_checklist, run_checks
 from .collectors import COLLECTORS, PHASE2
@@ -164,8 +164,8 @@ def cmd_run(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
     events: list[Event] = sorted((e for r in results for e in r.events), key=lambda e: e.ts)
     n_agent = link_agent_writes(events)
     if n_agent:
-        log(f"  linked {n_agent} GitHub/Bitbucket/Jira writes to AI-agent sessions")
-    stats = compute_stats(day, events, jira_projects=cfg["sources"].get("jira", {}).get("projects", []))
+        log(f"  linked {n_agent} writes (comments, reviews, changes) to AI-agent sessions")
+    stats = compute_stats(day, events, projects=sources.configured_projects(cfg))
     cache.save("events.json", [e.to_dict() for e in events])
     cache.save("stats.json", stats)
 
@@ -203,7 +203,7 @@ def cmd_run(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
         from .store import Store, db_path
 
         store = Store(db_path(cfg))
-        projects = store.jira_projects(cfg["sources"].get("jira", {}).get("projects", []))
+        projects = store.projects(sources.configured_projects(cfg))
         store.save_day(day, events, stats, summary, {r.source: r.status for r in results}, projects)
         store.close()
     except Exception as e:  # noqa: BLE001 - history is an index; the day report must not depend on it
@@ -248,7 +248,7 @@ def cmd_probe(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
                 continue
             except TransportError as e:
                 print(f"  direct: {e}")
-        server = src.get("claude_server") or ("claude.ai Microsoft 365" if n == "m365" else n)
+        server = src.get("claude_server") or n
         prefix = claude_server_prefix(server)
         with tempfile.TemporaryDirectory() as cwd:
             proc = subprocess.run(
@@ -270,23 +270,6 @@ def cmd_probe(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
     return 0
 
 
-def cmd_telegram_chats(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
-    from .collectors.telegram import preview
-
-    rows = preview(cfg["sources"]["telegram"], args.days)
-    for ok, kind, title, reason in rows:
-        print(f"  {'✅' if ok else '·'} {kind:<5} {title[:40]:<40} {reason}")
-    print(f"  included {sum(r[0] for r in rows)} of {len(rows)} chats with activity in the last {args.days} day(s)")
-    return 0
-
-
-def cmd_telegram_login(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
-    from .collectors.telegram import login
-
-    login(cfg["sources"]["telegram"])
-    return 0
-
-
 def _open_store(cfg: dict[str, Any], rebuild: bool = False):
     """History DB, brought up to date with the day caches (missing or re-collected days are imported)."""
     from .store import Store, db_path, import_all
@@ -299,7 +282,7 @@ def _open_store(cfg: dict[str, Any], rebuild: bool = False):
     stale = store.stale_days(data_dir)
     if stale:
         rows = import_all(store, data_dir, cfg["identity"].get("day_starts_at", "00:00"),
-                          cfg["sources"].get("jira", {}).get("projects", []), only=stale)
+                          sources.configured_projects(cfg), only=stale)
         bad = [r for r in rows if isinstance(r[2], str)]
         log(f"history: imported {len(rows) - len(bad)} day(s) into {path}")
         for d, _n, err in bad:
@@ -318,7 +301,7 @@ def cmd_db(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
         store = Store(db_path(cfg))
         if args.action == "import":
             rows = import_all(store, Path(cfg["output"]["data_dir"]), cfg["identity"].get("day_starts_at", "00:00"),
-                              cfg["sources"].get("jira", {}).get("projects", []))
+                              sources.configured_projects(cfg))
             for d, n_ev, n_links in rows:
                 print(f"  {d}  {n_ev:>5} events  " + (f"{n_links:>5} links" if isinstance(n_links, int)
                                                        else f"ERROR: {n_links}"))
@@ -415,16 +398,13 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("sources", nargs="*")
     pr.set_defaults(fn=cmd_probe)
 
-    tc = sub.add_parser("telegram-chats", help="preview which Telegram chats the allowlist includes and why")
-    tc.add_argument("--days", type=int, default=7)
-    tc.set_defaults(fn=cmd_telegram_chats)
-
     it = sub.add_parser("init", help="first-time setup: create ~/.config/mwd/personal.yaml")
     it.add_argument("--force", action="store_true", help="overwrite an existing personal.yaml")
     it.set_defaults(fn=None)
 
-    tl = sub.add_parser("telegram-login", help="interactive one-time Telegram login")
-    tl.set_defaults(fn=cmd_telegram_login)
+    for prov in sources.providers().values():  # source-specific commands (telegram-login, …)
+        if prov.commands:
+            prov.commands(sub)
 
     for name, hlp in (("week", "report for a week (Mon–Sun) from the history DB"),
                       ("month", "report for a calendar month from the history DB")):

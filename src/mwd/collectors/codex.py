@@ -157,3 +157,22 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             res.events.append(ev)
     res.raw = {"files_scanned": len(files)}
     return res
+
+
+# ------------------------------------------------------------------ provider
+from ..sources.provider import Provider  # noqa: E402
+
+
+def _check(name: str, src: dict[str, Any], ctx: Any) -> Any:
+    from ..checks import _sessions_check
+
+    root = Path(src["root"]).expanduser()
+    return _sessions_check(name, root, "rollout-*.jsonl", ctx.day, [root, root.parent / "archived_sessions"])
+
+
+PROVIDER = Provider(
+    name="codex", label="Codex", collect=collect, order=80,
+    kinds=["ai_session"],
+    check=_check,
+    init_question="Codex sessions", init_default=lambda d: d["codex"],
+)

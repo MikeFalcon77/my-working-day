@@ -43,6 +43,10 @@ def load_config(explicit: str | None = None, personal: str | None = None) -> dic
         elif explicit:
             raise FileNotFoundError(p)
     cfg["_config_files"] = loaded
+    from . import sources
+
+    for name, p in sources.providers().items():  # a provider's own defaults under the TOML block (if any)
+        cfg["sources"][name] = deep_merge({"enabled": False, **p.defaults}, cfg["sources"].get(name, {}))
     load_dotenv(Path(".env"))
     load_dotenv(Path("~/.config/mwd/.env").expanduser())  # installed tool: secrets live next to personal.yaml
     from .personal import apply

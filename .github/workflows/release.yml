@@ -25,7 +25,7 @@ jobs:
 
       - name: Test
         run: |
-          uv sync --extra telegram --group dev
+          uv sync --extra telegram --extra zulip --group dev
           uv run --group dev pytest
 
       - name: Build archive

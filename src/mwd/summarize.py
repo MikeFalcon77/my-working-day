@@ -11,7 +11,8 @@ from typing import Any
 
 from .mcp_gateway import cleanup_claude_project
 from .models import Event, clip
-from .stats import SOURCE_LABELS, known_jira_projects, workstream_key
+from . import sources as registry
+from .stats import known_projects, workstream_key
 from .timeutil import Day
 
 _ITEM = {
@@ -93,8 +94,7 @@ SCHEMA: dict[str, Any] = {
 }
 
 INSTRUCTIONS = """You analyse a working day. Below are the events of one day of user {name} ({email}), collected
-DETERMINISTICALLY from Teams/Outlook, Jira, Confluence, GitHub, Bitbucket, Telegram and Claude Code / Codex
-AI agent sessions, plus metrics that are already computed.
+DETERMINISTICALLY from {source_list} and {ai_list} AI agent sessions, plus metrics that are already computed.
 
 Task: write an honest report "what I did and what I got done" for the working day {date}. Rules:
 - Write all text in {language}. Be short and concrete; keep names of tickets, PRs and repositories as in the data.
@@ -109,23 +109,23 @@ Task: write an honest report "what I did and what I got done" for the working da
   in the session's last_answer). Otherwise it is "in progress".
 - AI sessions: user prompts show WHAT the user did through the agent; files_changed/links are the
   result. Merge sessions and PRs/tickets into one workstream if they are the same task.
-- Events with context_only=true, email_notification (automated emails) and incoming messages
-  (email_received: emails from people sent to me directly in To/CC; teams_received) are context, not my actions.
-  email_received with no reply from me may go to "tomorrow" if it needs a reaction.
-  Do NOT turn email_notification (Workday, Jira, Bitbucket, HelpDesk…) into "tomorrow"/"reply" items:
-  such tasks are often closed with a button in a Teams bot or in the system's UI, and the data does not show that.
-  email_received with unread=true: I did not open it, so I spent no time on it; do not include it in
+- Events with context_only=true, mail_notification (automated emails) and incoming messages
+  (mail_received: emails from people sent to me directly in To/CC; msg_received) are context, not my actions.
+  mail_received with no reply from me may go to "tomorrow" if it needs a reaction.
+  Do NOT turn mail_notification (Workday, Jira, Bitbucket, HelpDesk…) into "tomorrow"/"reply" items:
+  such tasks are often closed with a button in a chat bot or in the system's UI, and the data does not show that.
+  mail_received with unread=true: I did not open it, so I spent no time on it; do not include it in
   communications/time_allocation; if it is from a person and seems to wait for a reply, put it in "tomorrow".
-- teams_broadcast: announcements to everyone (@everyone, "hi all, …") that I did NOT reply to. Not my time:
+- msg_broadcast: announcements to everyone (@everyone, "hi all, …") that I did NOT reply to. Not my time:
   do not include them in time_allocation or in "done"; mention them in communications in one sentence only if
   they matter (incident, blocker). broadcast=replied: I replied in that thread, so it is my conversation.
 - Estimate communication time only from my own messages/emails and threads where I replied.
-- Jira: my actions are only jira_change (I changed fields/status myself; status_change=true means I changed
-  the status) and jira_comment (my comment). jira_activity means others changed it (context, not "done").
-  Do not write "closed/updated the ticket" without a jira_change from me.
+- Trackers ({tracker_list}): my actions are only issue_created (I created it), issue_change (I changed
+  fields/status myself; status_change=true means I changed the status) and issue_comment (my comment). issue_activity means others changed it (context,
+  not "done"). Do not write "closed/updated the ticket" without a issue_change from me.
 - via_agent: the comment/review/change was posted by my AI agent from the given session (it is still my
   action; in insights you may note the share of work done through agents).
-- Browser: jira_view / confluence_view / bb_pr_view / gh_view mean I opened the page; dwell_min is an
+- Browser: issue_view / pr_view / page_view / view events mean I opened the page; dwell_min is an
   estimate of time on the page (until the next page, 15 min max). Viewing is not changing.
 - Meetings: the attendance field. attended: I was in the Teams call (call_minutes is the real length of
   the call); not_attended: I was not among the participants; unknown: can't check (Zoom, call not found).
@@ -137,7 +137,7 @@ Task: write an honest report "what I did and what I got done" for the working da
   The time_allocation total should not be much higher than active_minutes (deterministic active time)
   without a clear reason; parallel work (agent + meeting) counts once.
 - "Done" is only what MY events confirm (not context_only): my merge/opened PR,
-  my commit, my jira_change/comment, my message. If someone else merged a PR, it is context.
+  my commit, my issue_change/issue_comment, my message. If someone else merged a PR, it is context.
 - In meetings give each meeting a status: attended, not attended (not_attended), can't check
   (unknown, Zoom), not yet happened (in the future relative to collection time).
 - insights: 3–6 observations: fragmentation, context switches, blockers, what sped things up or slowed
@@ -229,12 +229,13 @@ def build_input(day: Day, events: list[Event], stats: dict[str, Any], sources: d
     st = {k: v for k, v in stats.items() if k not in ("workstreams", "by_kind", "ai_usage")}
     if stats.get("ai_usage"):
         st["ai_usage"] = ai_brief(stats["ai_usage"])
-    projects = known_jira_projects(events)
+    projects = known_projects(events)
+    labels = registry.labels()
     for limit in (900, 500, 300, 160, 80):
         payload = {
             "date": day.iso,
             "timezone": str(day.start.tzinfo),
-            "sources": {SOURCE_LABELS.get(k, k): v for k, v in sources.items()},
+            "sources": {labels.get(k, k): v for k, v in sources.items()},
             "metrics": st,
             "working_day": {"start": day.start.isoformat(timespec="minutes"), "end": day.end.isoformat(timespec="minutes")},
             "events": [event_line(e, limit, projects, day.iso) for e in events],
@@ -317,14 +318,35 @@ def validate_evidence(summary: dict[str, Any], known_ids: set[str]) -> list[str]
     return dropped
 
 
+def prompt_vars(active: "set[str] | None" = None) -> dict[str, str]:
+    """Source labels by class for the prompt (sources/classes.py): rules are written per class, so a new
+    provider's events get the same rules as the existing ones of its class. active: the day's collected
+    sources (a Jira user's prompt does not name YouTrack); None: every registered source."""
+    from .sources.classes import AI, BROWSER, TRACKER
+
+    provs, labels = registry.providers(), registry.labels()
+
+    def emitting(pred) -> list[str]:
+        return [labels[n] for n in registry.order() if (active is None or n in active)
+                and any(pred(registry.KINDS[k]) for k in provs[n].kinds if k in registry.KINDS)]
+
+    return {
+        # every source that emits events of its own (not only browser views / AI sessions)
+        "source_list": ", ".join(emitting(lambda k: k.cls not in (AI, BROWSER))),
+        "ai_list": " / ".join(emitting(lambda k: k.cls == AI)),
+        "tracker_list": ", ".join(emitting(lambda k: k.cls == TRACKER and k.mine)),
+    }
+
+
 def summarize(day: Day, events: list[Event], stats: dict[str, Any], sources: dict[str, str],
               cfg: dict[str, Any], backend: str | None = None) -> tuple[dict[str, Any], str]:
     llm = cfg["llm"]
     backend = backend or llm["backend"]
     data = build_input(day, events, stats, sources, int(llm["max_input_chars"]))
+    collected = {n for n, st in sources.items() if st not in ("disabled", "not_ready")} or None
     prompt = INSTRUCTIONS.format(name=cfg["identity"]["name"], email=cfg["identity"]["email"], date=day.iso,
                                  usual_hours=cfg["identity"].get("usual_hours") or "not set",
-                                 language=summary_language(cfg))
+                                 language=summary_language(cfg), **prompt_vars(collected))
     if backend == "claude":
         summary = run_claude(prompt, data, llm)
         model = f"{llm['claude_model']} (effort {llm['claude_effort']})"
@@ -431,7 +453,7 @@ def build_period_input(p: dict[str, Any], limit: int) -> str:
                   "values": d["values"], "headline": d["headline"]} for d in p["days"]],
         "work_items": [item(x) for x in p["work_items"][:60]],
         "my_open_prs": [x["key"] for x in p["tails"]["my_open_prs"]],
-        "jira_open": [x["key"] for x in p["tails"]["jira_open"]],
+        "tickets_open": [x["key"] for x in p["tails"]["tickets_open"]],
         "meetings": [{k: m[k] for k in ("key", "title", "n", "attended", "missed", "unknown", "minutes")}
                      for m in p["meetings"][:20]],
         "repos": [{"key": r["key"], "days_active": r["days_active"], "act": r["act"]} for r in p["repos"][:10]],

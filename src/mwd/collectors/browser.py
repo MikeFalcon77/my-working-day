@@ -117,7 +117,37 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             end=to_local_iso(s["end"]),
             title=f"{rule.get('label', 'opened')}: {clip(s['title'] or s['ident'], 140)}",
             url=s["url"],
-            tags=[s["ident"]] if rule["kind"] == "jira_view" else [],
+            tags=[s["ident"]] if rule["kind"] == "issue_view" else [],  # ABC-12: names the tracker project
             meta={"page": s["ident"], "dwell_min": minutes, "site": rule.get("site")},
         ))
     return res
+
+
+# ------------------------------------------------------------------ provider
+# Rules come from the providers whose pages they are (browser_rules / configure_personal): kind issue_view /
+# pr_view / page_view, site = that provider (meta.site). User rules in config.toml may use any kind.
+from ..sources.provider import Provider  # noqa: E402
+
+
+def _check(name: str, src: dict[str, Any], ctx: Any) -> Any:
+    from pathlib import Path
+
+    from ..checks import FAIL, OK, WARN, Check
+
+    root = Path(src["chrome_dir"]).expanduser()
+    hist = list(root.glob("*/History"))
+    if not hist:
+        return Check(name, "Browser", FAIL, f"no Chrome history in {root}", "set browser.chrome_dir in personal.yaml")
+    fresh = [h.parent.name for h in hist if h.stat().st_mtime >= ctx.day.start.timestamp()]
+    return Check(name, "Browser", OK if fresh else WARN,
+                 f"Chrome: {len(hist)} profile(s), active today: {', '.join(fresh) or 'none'}")
+
+
+PROVIDER = Provider(
+    name="browser", label="Browser", collect=collect, order=100,
+    kinds=["issue_view", "pr_view", "page_view", "view"],
+    default_kind="view",  # pages matched by user rules with their own kind ([sources.browser] rules)
+    personal_keys={"browser.chrome_dir": ("sources", "browser", "chrome_dir")},
+    check=_check,
+    init_question="Chrome history (work sites only)", init_default=lambda d: d["chrome"],
+)

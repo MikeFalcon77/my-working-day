@@ -10,9 +10,9 @@ import os
 from pathlib import Path
 from typing import Any
 
-from ..models import Event, SourceResult, clip, stable_id
-from ..people import match_person, project_people
-from ..timeutil import Day, to_local_iso
+from ..models import SourceResult
+from ..timeutil import Day
+from .messenger_common import ChatPolicy, message_event
 
 
 def _client(src: dict[str, Any]):
@@ -47,37 +47,11 @@ def login(src: dict[str, Any]) -> None:
         session.chmod(0o600)  # the session grants full access to the account
 
 
-class ChatPolicy:
-    """Which chats count. Allowlist mode when include_groups / people_* are configured:
-    only listed groups + 1:1 chats with project people (see mwd.people); everything else is skipped
-    before any message is downloaded. Otherwise: every chat except exclude_chats."""
-
-    def __init__(self, src: dict[str, Any]):
-        self.excluded = {str(x).casefold() for x in src.get("exclude_chats", [])}
-        self.groups = {str(x).casefold() for x in src.get("include_groups", [])}
-        self.people_explicit = {str(x).casefold().lstrip("@") for x in src.get("include_people", [])}
-        repos, local = src.get("people_from_repos", []), src.get("people_local_repos", [])
-        self.allowlist = bool(self.groups or self.people_explicit or repos or local)
-        self.people = project_people(repos, local) if (repos or local) else []
-
-    def decide(self, dialog) -> tuple[bool, str]:
-        title = dialog.name or str(dialog.id)
-        if title.casefold() in self.excluded or str(dialog.id) in self.excluded:
-            return False, "exclude_chats"
-        if not self.allowlist:
-            return True, "all chats mode"
-        if not dialog.is_user:
-            ok = title.casefold() in self.groups
-            return ok, "include_groups" if ok else "group not in include_groups"
-        ent = dialog.entity
-        if getattr(ent, "bot", False):
-            return False, "bot"
-        username = getattr(ent, "username", None)
-        names = {title.casefold(), (username or "").casefold()}
-        if names & self.people_explicit:
-            return True, "include_people"
-        m = match_person(getattr(ent, "first_name", None), getattr(ent, "last_name", None), username, title, self.people)
-        return (True, f"project person: {m[1]}") if m else (False, "not a project person")
+def _decide(policy: ChatPolicy, dialog: Any) -> tuple[bool, str]:
+    ent = dialog.entity
+    return policy.decide(dialog.name or str(dialog.id), dialog.id, not dialog.is_user,
+                         is_bot=bool(getattr(ent, "bot", False)), first=getattr(ent, "first_name", None),
+                         last=getattr(ent, "last_name", None), username=getattr(ent, "username", None))
 
 
 async def _collect(day: Day, src: dict[str, Any]) -> SourceResult:
@@ -95,7 +69,7 @@ async def _collect(day: Day, src: dict[str, Any]) -> SourceResult:
                     continue  # pinned chats come first regardless of activity
                 break  # the rest is ordered by last activity
             res.raw["dialogs_seen"] += 1
-            ok, reason = policy.decide(dialog)
+            ok, reason = _decide(policy, dialog)
             if not ok:
                 res.raw["skipped"] += 1  # names of skipped (personal) chats are deliberately not stored
                 continue
@@ -112,16 +86,8 @@ async def _collect(day: Day, src: dict[str, Any]) -> SourceResult:
                 if not (msg.out or include_incoming):
                     continue
                 text = msg.message or ("[media]" if msg.media else "")
-                res.events.append(Event(
-                    id=stable_id("telegram", dialog.id, msg.id),
-                    source="telegram",
-                    kind="tg_sent" if msg.out else "tg_received",
-                    ts=to_local_iso(msg.date),
-                    title=f"{title}: {clip(text, 100)}",
-                    body=clip(text, 600),
-                    actor="me" if msg.out else None,
-                    meta={"chat": title, "chat_id": dialog.id, "is_group": not dialog.is_user, "included_because": reason},
-                ))
+                res.events.append(message_event("telegram", dialog.id, msg.id, msg.date, text, bool(msg.out), title,
+                                                is_group=not dialog.is_user, included_because=reason))
     finally:
         await client.disconnect()
     if policy.allowlist:
@@ -143,7 +109,7 @@ async def _preview(src: dict[str, Any], days: int) -> list[tuple[bool, str, str,
                 if dialog.pinned:
                     continue
                 break
-            ok, reason = policy.decide(dialog)
+            ok, reason = _decide(policy, dialog)
             kind = "user" if dialog.is_user else "group"
             out.append((ok, kind, dialog.name or str(dialog.id), reason))
     finally:
@@ -157,3 +123,107 @@ def preview(src: dict[str, Any], days: int) -> list[tuple[bool, str, str, str]]:
 
 def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
     return asyncio.run(_collect(day, src))
+
+
+# ------------------------------------------------------------------ provider
+from ..sources.provider import EntityType, Provider  # noqa: E402
+
+HOWTO = "\n".join([
+    "1) https://my.telegram.org → sign in with your phone number → \"API development tools\"",
+    "2) create an app (any App title/Short name, Platform: Desktop) → copy api_id and api_hash",
+    "3) in ~/.config/mwd/.env: MWD_TELEGRAM_API_ID=…  MWD_TELEGRAM_API_HASH=…",
+    "4) mwd telegram-login   (in a normal terminal; the login code comes in Telegram)",
+    "5) in personal.yaml: sources.telegram: true and a list of allowed chats (telegram.include_groups …)",
+])
+
+
+async def _whoami(src: dict[str, Any]) -> str | None:
+    client = _client(src)
+    await client.connect()
+    try:
+        if not await client.is_user_authorized():
+            return None
+        me = await client.get_me()
+        return f"{me.first_name or ''} (@{me.username})".strip() if me else "?"
+    finally:
+        await client.disconnect()
+
+
+def _check(name: str, src: dict[str, Any], ctx: Any) -> Any:
+    from ..checks import FAIL, OFF, OK, WARN, Check
+
+    if not src.get("enabled"):
+        return Check("telegram", "Telegram", OFF, "off", HOWTO)
+    try:
+        import telethon  # noqa: F401
+    except ImportError:
+        return Check("telegram", "Telegram", FAIL, "telethon not installed", "reinstall with the extra: uv tool install --force 'mwd[telegram] @ <whl>'")
+    if not (os.environ.get("MWD_TELEGRAM_API_ID") and os.environ.get("MWD_TELEGRAM_API_HASH")):
+        return Check("telegram", "Telegram", FAIL, "no api_id/api_hash", HOWTO)
+    session = Path(src["session_file"]).expanduser().with_suffix(".session")
+    if not session.exists():
+        return Check("telegram", "Telegram", FAIL, "not signed in", "mwd telegram-login")
+    # The file appears as soon as login starts; only Telegram can say whether it completed.
+    try:
+        who = asyncio.run(asyncio.wait_for(_whoami(src), 20))
+    except Exception as e:  # noqa: BLE001
+        return Check("telegram", "Telegram", WARN, f"could not check the session: {type(e).__name__}: {e}")
+    if not who:
+        return Check("telegram", "Telegram", FAIL, "session file exists, but sign-in is not finished",
+                     "mwd telegram-login — enter your phone, the code from Telegram and the 2FA password (if on)")
+    mode = "all chats"
+    if src.get("include_groups") or src.get("include_people") or src.get("people_from_repos") or src.get("people_local_repos"):
+        parts = [f"groups: {', '.join(src.get('include_groups', []))}" if src.get("include_groups") else "",
+                 f"people from {', '.join(src.get('people_from_repos', []) + src.get('people_local_repos', []))}"
+                 if (src.get("people_from_repos") or src.get("people_local_repos")) else ""]
+        mode = "allow list — " + "; ".join(p for p in parts if p)
+    return Check("telegram", "Telegram", OK, f"signed in as {who} · {mode}", "check which chats are included: mwd telegram-chats")
+
+
+def cmd_chats(args: Any, cfg: dict[str, Any]) -> int:
+    rows = preview(cfg["sources"]["telegram"], args.days)
+    for ok, kind, title, reason in rows:
+        print(f"  {'✅' if ok else '·'} {kind:<5} {title[:40]:<40} {reason}")
+    print(f"  included {sum(r[0] for r in rows)} of {len(rows)} chats with activity in the last {args.days} day(s)")
+    return 0
+
+
+def cmd_login(args: Any, cfg: dict[str, Any]) -> int:
+    login(cfg["sources"]["telegram"])
+    return 0
+
+
+def _commands(sub: Any) -> None:
+    tc = sub.add_parser("telegram-chats", help="preview which Telegram chats the allowlist includes and why")
+    tc.add_argument("--days", type=int, default=7)
+    tc.set_defaults(fn=cmd_chats)
+    tl = sub.add_parser("telegram-login", help="interactive one-time Telegram login")
+    tl.set_defaults(fn=cmd_login)
+
+
+def _init_details(ask: Any, yes: Any) -> tuple[dict[str, Any], list[str]]:
+    from ..setup_wizard import _list
+
+    section = {
+        "include_groups": _list(ask("  Telegram: groups to include (exact names, comma-separated)", "")),
+        "people_from_repos": _list(ask("  Telegram: \"project people\" — GitHub org/repo (comma-separated)", "")),
+        "include_people": [], "exclude_chats": [], "people_local_repos": [], "include_incoming": False,
+    }
+    return section, ["MWD_TELEGRAM_API_ID", "MWD_TELEGRAM_API_HASH"]
+
+
+PROVIDER = Provider(
+    name="telegram", label="Telegram", collect=collect, order=90,
+    kinds=["msg_sent", "msg_received"],
+    personal_keys={f"telegram.{k}": ("sources", "telegram", k) for k in (
+        "include_groups", "include_people", "exclude_chats", "people_from_repos", "people_local_repos",
+        "include_incoming")},
+    check=_check, check_when_off=True,
+    entity_types={"tg_chat": EntityType("tg", "chat", "Telegram chat", "Telegram")},
+    commands=_commands,  # entity: the chat (meta.chat_id / chat), messenger class default
+    init_question="Telegram (needs api_id/api_hash from my.telegram.org)", init_default=False,
+    init_details=_init_details,
+    init_hint="Telegram: put api_id/api_hash in {env}, then run: mwd telegram-login",
+    init_sections={"telegram": {"include_groups": [], "include_people": [], "exclude_chats": [],
+                                "people_from_repos": [], "people_local_repos": [], "include_incoming": False}},
+)

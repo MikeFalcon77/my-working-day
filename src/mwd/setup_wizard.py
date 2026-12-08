@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from importlib import resources
@@ -82,27 +83,39 @@ def cmd_init(args) -> int:
     orgs = _list(ask("GitHub orgs whose PRs count as work (comma-separated)", github))
 
     print("\nSources:")
-    sources = {
-        "claude_code": yes("  Claude Code sessions", d["claude"]),
-        "codex": yes("  Codex sessions", d["codex"]),
-        "git": yes("  Local git commits", bool(roots)),
-        "github": yes("  GitHub (via gh)", d["gh"]),
-        "browser": yes("  Chrome history (work sites only)", d["chrome"]),
-        "m365": yes("  Teams/Outlook (Microsoft 365 connector in claude.ai)", True),
-    }
-    services = ask_services()
-    sources.update({svc: svc in services for svc in SERVICES})
-    sources["telegram"] = yes("  Telegram (needs api_id/api_hash from my.telegram.org)", False)
-    sources["discord"] = False
+    from . import sources as registry
 
-    jira_projects = _list(ask("Your Jira project keys (comma-separated, can be empty)", "")) if "jira" in services else []
-    telegram: dict[str, Any] = {}
-    if sources["telegram"]:
-        telegram = {
-            "include_groups": _list(ask("  Telegram: groups to include (exact names, comma-separated)", "")),
-            "people_from_repos": _list(ask("  Telegram: \"project people\" — GitHub org/repo (comma-separated)", "")),
-            "include_people": [], "exclude_chats": [], "people_local_repos": [], "include_incoming": False,
-        }
+    provs = registry.providers()
+    answers = d | {"roots": roots}
+    sources: dict[str, bool] = {}
+    services: dict[str, dict[str, Any]] | None = None
+    for n, p in provs.items():
+        if p.service:
+            if services is None:
+                services = ask_services()  # all REST/MCP services in one block, at the first one
+            sources[n] = n in services
+        elif p.init_question:
+            default = p.init_default(answers) if callable(p.init_default) else bool(p.init_default)
+            sources[n] = yes(f"  {p.init_question}", default)
+        else:
+            sources[n] = False
+    services = services or {}
+    # personal.yaml sections: each provider's defaults, the service answers, then follow-up questions of the
+    # sources turned on (Jira projects, Telegram chats…)
+    sections: dict[str, dict[str, Any]] = {}
+    env_vars: list[str] = []
+    for n, p in provs.items():
+        for sec, val in p.init_sections.items():
+            sections[sec] = json.loads(json.dumps(val))
+        if p.service:
+            sections[n] = {**services.get(n, {}), **sections.get(n, {})}
+        if sources.get(n) and p.init_details:
+            section, env = p.init_details(ask, yes)
+            # key order: service answers, then the answers to the details, then remaining defaults
+            rest = {k: v for k, v in sections.get(n, {}).items() if k not in section}
+            answers_first = {k: v for k, v in rest.items() if k in services.get(n, {})}
+            sections[n] = {**answers_first, **section, **{k: v for k, v in rest.items() if k not in answers_first}}
+            env_vars += env
 
     data = {
         "me": {"name": name, "email": email, "github": github, "git_author_pattern": author_pattern, "timezone": tz,
@@ -111,13 +124,7 @@ def cmd_init(args) -> int:
         "sources": sources,
         "git": {"roots": roots},
         "github": {"search_extra": "", "orgs_in_browser": orgs},
-        "jira": {**services.get("jira", {}), "projects": jira_projects},
-        "confluence": services.get("confluence", {}),
-        "bitbucket": {**services.get("bitbucket", {}), "repos": []},
-        "teams": {"extra_chats": [], "broadcast_reply_window_h": 3},
-        "mail": {"automated_senders": []},
-        "telegram": telegram or {"include_groups": [], "include_people": [], "exclude_chats": [],
-                                 "people_from_repos": [], "people_local_repos": [], "include_incoming": False},
+        **sections,
     }
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     header = ("# mwd personal settings (created by `mwd init`). All keys are described in:\n"
@@ -131,9 +138,11 @@ def cmd_init(args) -> int:
     if api_vars:
         _ensure_env(env, api_vars)
         print(f"API tokens: put {', '.join(api_vars)} in {env}")
-    if sources["telegram"]:
-        _ensure_env(env, ["MWD_TELEGRAM_API_ID", "MWD_TELEGRAM_API_HASH"])
-        print(f"Telegram: put api_id/api_hash in {env}, then run: mwd telegram-login")
+    if env_vars:
+        _ensure_env(env, env_vars)
+    for n, p in provs.items():
+        if sources.get(n) and p.init_hint:
+            print(p.init_hint.format(env=env))
 
     if any(e["access"] == "mcp" for e in services.values()) and shutil.which("claude"):
         offer_mcp_servers()
@@ -141,20 +150,15 @@ def cmd_init(args) -> int:
     return 0
 
 
-SERVICES = ("jira", "confluence", "bitbucket")
-SERVICE_HINTS = {
-    "jira": ("Jira", "https://jira.example.com or https://example.atlassian.net"),
-    "confluence": ("Confluence", "https://wiki.example.com or https://example.atlassian.net/wiki"),
-    "bitbucket": ("Bitbucket", "https://git.example.com or https://bitbucket.org"),
-}
-
-
 def ask_services() -> dict[str, dict[str, Any]]:
-    """Jira / Confluence / Bitbucket: address, access (REST API or MCP), VPN."""
-    print("\nJira / Confluence / Bitbucket — access via REST API (token) or via an MCP server:")
+    """REST/MCP services (Jira / Confluence / Bitbucket / …): address, access (REST API or MCP), VPN."""
+    from . import sources as registry
+
+    svcs = [p for p in registry.providers().values() if p.service]
+    print(f"\n{' / '.join(p.label for p in svcs)} — access via REST API (token) or via an MCP server:")
     out: dict[str, dict[str, Any]] = {}
-    for svc in SERVICES:
-        label, example = SERVICE_HINTS[svc]
+    for p in svcs:
+        svc, label, example = p.name, p.label, p.service_example
         if not yes(f"  {label}", False):
             continue
         entry: dict[str, Any] = {"url": ask(f"    address ({example})", "").rstrip("/")}

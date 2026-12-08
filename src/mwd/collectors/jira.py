@@ -6,44 +6,25 @@ Rounds (all arguments come from config or previously fetched data):
   2. jira_get_issue per candidate with expand=changelog and comments, update_history=false
      (so this collector never shows up in my Jira "recently viewed").
 Events:
-  jira_change   — changelog entries authored by me that day (status, due date, assignee, …)
-  jira_comment  — comments authored by me that day
-  jira_activity — others changed/commented an issue of mine that day (context only)
-Views come from the `browser` source (jira_view) and are not duplicated here.
+  issue_change   — changelog entries authored by me that day (status, due date, assignee, …)
+  issue_comment  — comments authored by me that day
+  issue_activity — others changed/commented an issue of mine that day (context only)
+Views come from the `browser` source (issue_view, meta.site = "jira") and are not duplicated here.
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
-from datetime import datetime, timedelta
 from typing import Any
 
 from ..config import render_template
 from ..mcp_gateway import Gateway, ToolCall, objects_of as _objects_of
-from ..models import Event, SourceResult, clip, stable_id
-from ..timeutil import Day, parse_ts, to_local_iso
-
-QUIET_FIELDS = {"Rank", "Workstate", "Account", "timeestimate", "timeoriginalestimate", "RemoteIssueLink"}
+from ..models import Event, SourceResult
+from ..timeutil import Day, parse_ts
+from .tracker_common import Change, Comment, issue_events, viewed_in_browser
 
 
 def _me(author: dict[str, Any] | None, me: str) -> bool:
     return bool(author) and me.lower() in ((author.get("email") or "").lower(), (author.get("name") or "").lower())
-
-
-def describe_items(items: list[dict[str, Any]]) -> str:
-    parts = []
-    for it in items:
-        f = it.get("field", "?")
-        a, b = it.get("from_string"), it.get("to_string")
-        if f == "status":
-            parts.append(f"status {a or '∅'} → {b or '∅'}")
-        elif f in ("description", "summary", "Comment"):
-            parts.append(f"{f} changed")
-        elif a or b:
-            parts.append(f"{f}: {clip(a or '∅', 40)} → {clip(b or '∅', 40)}")
-        else:
-            parts.append(f)
-    return "; ".join(parts)
 
 
 def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
@@ -77,7 +58,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             break
         start = got
     from_jql = len(keys)
-    viewed = sorted({e.meta.get("page") for e in cfg.get("_context_events", []) if e.kind == "jira_view"} - {None})
+    viewed = viewed_in_browser(cfg, "jira")
     res.raw["from_browser"] = viewed
     for k in viewed:
         keys.setdefault(k, {"key": k})
@@ -105,57 +86,78 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             res.warnings.append(f"jira_get_issue {key}: unexpected response {str(out.payloads)[:150]}")
             continue
         summary = issue.get("summary") or keys[key].get("summary") or ""
-        url = url_tpl.format(key=key) if url_tpl else None
-        status = (issue.get("status") or {}).get("name")
-        base_meta = {"issue": key, "status": status}
-        others: dict[str, set[str]] = defaultdict(set)
-        others_last: datetime | None = None
-
-        # My changelog entries, merged per minute (one edit often writes several entries).
-        mine_by_minute: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for ch in issue.get("changelogs") or []:
-            ts = parse_ts(ch.get("created"))
-            if not day.contains(ts):
-                continue
-            items = [i for i in ch.get("items") or [] if i.get("field") not in QUIET_FIELDS] or ch.get("items") or []
-            if _me(ch.get("author"), me):
-                mine_by_minute[to_local_iso(ts)[:16]].append({"ts": ts, "items": items})
-            else:
-                others[(ch.get("author") or {}).get("display_name") or "?"].update(i.get("field", "?") for i in items)
-                others_last = max(others_last or ts, ts)
-        for minute, group in sorted(mine_by_minute.items()):
-            items = [i for g in group for i in g["items"]]
-            status_change = any(i.get("field") == "status" for i in items)
-            res.events.append(Event(
-                id=stable_id("jira", key, "change", minute), source="jira", kind="jira_change",
-                ts=to_local_iso(group[0]["ts"]), title=f"{key} {clip(summary, 90)} — {clip(describe_items(items), 140)}",
-                body=describe_items(items), url=url, actor="me", tags=[key],
-                meta={**base_meta, "fields": sorted({i.get('field') for i in items}), "status_change": status_change},
-            ))
-        for c in issue.get("comments") or []:
-            ts = parse_ts(c.get("created"))
-            if not day.contains(ts):
-                continue
-            if _me(c.get("author"), me):
-                res.events.append(Event(
-                    id=stable_id("jira", key, "comment", c.get("created")), source="jira", kind="jira_comment",
-                    ts=to_local_iso(ts), title=f"{key} comment: {clip(c.get('body'), 100)}",
-                    body=clip(c.get("body"), 600), url=url, actor="me", tags=[key], meta=base_meta,
-                ))
-            else:
-                others[(c.get("author") or {}).get("display_name") or "?"].add("comment")
-                others_last = max(others_last or ts, ts)
-        if others:
-            upd = others_last or day.start  # last change by others within the day
-            who = "; ".join(f"{n}: {', '.join(sorted(f))}" for n, f in sorted(others.items()))
-            res.events.append(Event(
-                id=stable_id("jira", key, "others", day.iso), source="jira", kind="jira_activity",
-                ts=to_local_iso(max(min(upd, day.end - timedelta(seconds=1)), day.start)),
-                title=f"{key} {clip(summary, 90)} — changed by others",
-                body=clip(who, 400), url=url, tags=[key], meta={**base_meta, "context_only": True, "by": sorted(others)},
-            ))
+        changes = [Change(parse_ts(ch.get("created")), _me(ch.get("author"), me),
+                          (ch.get("author") or {}).get("display_name") or "?", ch.get("items") or [])
+                   for ch in issue.get("changelogs") or []]
+        comments = [Comment(parse_ts(c.get("created")), _me(c.get("author"), me), c.get("created"),
+                            (c.get("author") or {}).get("display_name") or "?", c.get("body") or "")
+                    for c in issue.get("comments") or []]
+        res.events += issue_events("jira", day, key, summary, url_tpl.format(key=key) if url_tpl else None,
+                                   (issue.get("status") or {}).get("name"), changes, comments)
     if gw.used:
         res.warnings.insert(0, f"transport: {gw.used}; candidates: {len(cand)} (JQL {from_jql}, browser {len(viewed)})")
     if res.status != "error" and any(w.startswith(("jira_get_issue", "jira_search")) for w in res.warnings):
         res.status = "partial"
     return res
+
+
+# ------------------------------------------------------------------ provider
+import re  # noqa: E402
+
+from ..models import ISSUE_KEY_RE  # noqa: E402
+from .. import sources  # noqa: E402
+from ..sources.provider import EntityType, Provider  # noqa: E402
+
+JIRA_URL_RE = re.compile(r"/browse/([A-Z][A-Z0-9]+-\d+)")
+
+
+def browser_rules(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    from ..personal import host_path
+
+    url = (cfg["sources"].get("jira", {}).get("url") or "").rstrip("/")
+    if not url:
+        return []
+    return [{"site": "jira", "like": f"{url}/browse/%",
+             "pattern": re.escape(host_path(url)) + r"/browse/([A-Z][A-Z0-9]+-\d+)",
+             "id": r"\1", "kind": "issue_view", "label": "opened Jira"}]
+
+
+def _configure(src: dict[str, Any], cfg: dict[str, Any]) -> None:
+    if src.get("url") and not src.get("url_template"):
+        src["url_template"] = src["url"] + "/browse/{key}"
+
+
+def _api_client(src: dict[str, Any], fetcher: dict[str, Any] | None) -> Any:
+    from ..rest_api import JiraAPI
+
+    return JiraAPI(src, fetcher)
+
+
+def _mentions(text: str, e: Event, acc: Any, ctx: Any) -> None:
+    keys = set(ISSUE_KEY_RE.findall(f"{text} {e.meta.get('branch') or ''}")) | set(JIRA_URL_RE.findall(text))
+    for k in sorted(keys):
+        if sources.owns("jira", k.split("-")[0], ctx.projects):
+            acc.add(f"jira:{k}", "jira", url="")
+
+
+def _init_details(ask: Any, yes: Any) -> tuple[dict[str, Any], list[str]]:
+    from ..setup_wizard import _list
+
+    return {"projects": _list(ask("Your Jira project keys (comma-separated, can be empty)", ""))}, []
+
+
+PROVIDER = Provider(
+    name="jira", label="Jira", collect=collect, order=20, phase=2,  # phase 2: issue keys opened in the browser
+    kinds=["issue_change", "issue_comment", "issue_activity", "issue_view"],
+    agent_kinds={"issue_change", "issue_comment"},
+    personal_keys={"jira.projects": ("sources", "jira", "projects")},
+    service=True, service_example="https://jira.example.com or https://example.atlassian.net",
+    configure=_configure, browser_rules=browser_rules,
+    api_client=_api_client,
+    issue_keys=True, projects=lambda cfg: list(cfg["sources"].get("jira", {}).get("projects", []) or []),
+    entity_types={"jira": EntityType("jira", "ticket", "Jira", "Jira")},
+    mentions=_mentions,  # issue keys + /browse/ links; subject and views: tracker class defaults (entities.py)
+    agent_mcp="jira",
+    agent_mcp_writes=r"jira_(add_comment|transition_issue|update_issue|add_worklog|create_issue)",
+    init_details=_init_details, init_sections={"jira": {"projects": []}},
+)

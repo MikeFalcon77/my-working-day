@@ -1,4 +1,7 @@
-"""Cross-source links: which of my GitHub/Bitbucket/Jira writes were posted by an AI agent.
+"""Cross-source links: which of my writes (GitHub/Bitbucket/Jira/…) were posted by an AI agent.
+
+Which kinds an agent can post is Provider.agent_kinds; the write target of a session command is the provider
+name (sessions_common.py); a provider may narrow the match with agent_match (GitHub: command vs kind/number).
 
 A comment/review/transition authored by me is marked `via_agent` when one of my Claude Code / Codex
 sessions issued a matching write (gh pr comment / gh api POST …/comments / MCP add_comment …) to the
@@ -11,13 +14,9 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 
+from . import sources
 from .models import Event
 
-TARGET_KINDS = {
-    "github": {"pr_review", "pr_review_comment", "comment", "issue", "pr"},
-    "bitbucket": {"bb_pr_comment", "bb_pr_approved", "bb_pr_review", "bb_pr_merged", "bb_pr_opened", "bb_pr_declined"},
-    "jira": {"jira_comment", "jira_change"},
-}
 BEFORE, AFTER = timedelta(seconds=30), timedelta(minutes=5)
 
 
@@ -31,31 +30,6 @@ def repo_compatible(command: str, repo: str) -> bool:
     return not named or not repo or named == repo
 
 
-# What a write command can have produced (GitHub). Unknown shapes stay permissive.
-CMD_KINDS = [
-    (re.compile(r"gh\s+pr\s+review\b"), {"pr_review", "pr_review_comment"}),
-    (re.compile(r"gh\s+(?:pr|issue)\s+comment\b"), {"comment"}),
-    (re.compile(r"gh\s+pr\s+(?:create|close|merge|reopen|ready|edit)\b"), {"pr"}),
-    (re.compile(r"gh\s+issue\s+(?:create|close|reopen|edit)\b"), {"issue"}),
-    (re.compile(r"/pulls/\d+/(?:comments|reviews)|/pulls/comments/\d+/replies"), {"pr_review", "pr_review_comment"}),
-    (re.compile(r"/issues/\d+/comments"), {"comment"}),
-    (re.compile(r"/pulls/\d+/merge|/pulls\b(?!/)"), {"pr"}),
-    (re.compile(r"/issues/\d+\b(?!/)|/issues\b(?!/)"), {"issue"}),
-]
-NUM_RE = re.compile(r"gh\s+(?:pr|issue)\s+\w+\s+#?(\d+)|/(?:pulls|issues)/(\d+)")
-
-
-def kind_compatible(command: str, kind: str, number: int | None) -> bool:
-    for rx, kinds in CMD_KINDS:
-        if rx.search(command):
-            if kind not in kinds:
-                return False
-            break
-    m = NUM_RE.search(command)
-    cmd_num = int(m.group(1) or m.group(2)) if m else None
-    return cmd_num is None or number is None or cmd_num == number
-
-
 def link_agent_writes(events: list[Event]) -> int:
     writes = [
         (datetime.fromisoformat(t), target, what, e)
@@ -66,14 +40,14 @@ def link_agent_writes(events: list[Event]) -> int:
         return 0
     linked = 0
     for ev in events:
-        kinds = next((t for t, ks in TARGET_KINDS.items() if ev.kind in ks and ev.source in ("github", "bitbucket", "jira")), None)
-        if not kinds or ev.meta.get("context_only"):
+        prov = sources.get(ev.source)
+        if not (prov and ev.kind in prov.agent_kinds) or ev.meta.get("context_only"):
             continue
         ts = datetime.fromisoformat(ev.ts)
         repo = (ev.meta.get("repo") or "").lower()
         cands = [(abs((ts - t).total_seconds()), what, s) for t, target, what, s in writes
-                 if target == kinds and t - BEFORE <= ts <= t + AFTER and repo_compatible(what, repo)
-                 and (target != "github" or kind_compatible(what, ev.kind, ev.meta.get("number")))]
+                 if target == prov.name and t - BEFORE <= ts <= t + AFTER and repo_compatible(what, repo)
+                 and (not prov.agent_match or prov.agent_match(what, ev))]
         if cands:
             _, what, session = min(cands, key=lambda c: c[0])
             ev.meta["via_agent"] = f"{session.source}: {session.title[:60]}"

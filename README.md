@@ -1,7 +1,7 @@
 # mwd — "my working day"
 
-`mwd` collects what you did on a chosen day: meetings, chats and mail, commits, PRs, Jira issues,
-AI agent sessions. The result is an interactive HTML report: what is done, what is in progress, where
+`mwd` collects what you did on a chosen day: meetings, chats and mail, commits, PRs, tracker issues
+(Jira, YouTrack, GitHub), AI agent sessions. The result is an interactive HTML report: what is done, what is in progress, where
 the time went, and what conclusions follow from it.
 
 **Principle: collection and all numbers are deterministic.** The model (Claude Sonnet or Codex) only writes
@@ -26,6 +26,8 @@ servers (REST API or MCP) it is collected from.
 | Access to Jira / Confluence / Bitbucket (optional) | Issues, pages, PRs | REST API with a token **or** an MCP server; VPN only if the server is internal. See [Jira, Confluence, Bitbucket](#jira-confluence-bitbucket) |
 | Codex CLI (optional) | Codex sessions; summary through Codex | `brew install codex && codex login` |
 | Telegram API (optional) | Telegram | see [Telegram](#telegram) |
+| YouTrack CLI (optional) | YouTrack | `install.sh` offers it (`brew install jetbrains/utils/youtrack`), then `youtrack auth login <address>`. See [YouTrack, Zulip](#youtrack-zulip) |
+| Zulip API key (optional) | Zulip | a `zuliprc` file, see [YouTrack, Zulip](#youtrack-zulip) |
 
 ### Install from the archive
 
@@ -46,13 +48,16 @@ unzip mwd-0.3.0.zip && cd mwd-0.3.0
 
 `install.sh` does the following:
 1. installs [uv](https://docs.astral.sh/uv/) if it is missing (it asks first);
-2. installs `mwd` as a standalone tool (`~/.local/bin/mwd`, with its own Python 3.12);
-3. runs `mwd init`, the first-time setup.
+2. installs `mwd` as a standalone tool (`~/.local/bin/mwd`, with its own Python 3.12), with the
+   Telegram and Zulip libraries (`zulip` 0.9.1);
+3. offers to install the [YouTrack CLI](https://github.com/JetBrains/youtrack-cli) if it is missing
+   (Homebrew, otherwise JetBrains' install script into `~/.local/bin`);
+4. runs `mwd init`, the first-time setup.
 
 Install without the script:
 
 ```bash
-uv tool install --python 3.12 "mwd[telegram] @ ./mwd-0.3.0-py3-none-any.whl"
+uv tool install --python 3.12 "mwd[telegram,zulip] @ ./mwd-0.3.0-py3-none-any.whl"
 mwd init
 ```
 
@@ -246,8 +251,36 @@ bitbucket:
 - **`vpn: true`** only affects the hints from `mwd doctor`: if the server is unreachable, it will suggest
   connecting the VPN.
 
-Rules for browser history (which Jira, Confluence and Bitbucket pages count as work)
+Rules for browser history (which Jira, Confluence, Bitbucket and YouTrack pages count as work)
 are built from these addresses automatically.
+
+### YouTrack, Zulip
+
+```yaml
+sources: {youtrack: true, zulip: true}
+youtrack:
+  url: https://example.youtrack.cloud   # links and browser history
+  server: ""                            # a `youtrack instance list` alias; empty = the CLI's active instance
+  projects: [PRJ]
+  candidate_query: "for: me or reporter: me"   # others' activity on these issues is context; empty = only mine
+  status_field: State                   # the field that holds the issue's state
+zulip:
+  zuliprc: ~/.zuliprc                   # the file with your API key
+  include_groups: [dev team]            # channels that count; empty = every conversation where I wrote
+  include_people: [bob]                 # 1:1 chats (e-mail name) when the allowlist is on
+  include_incoming: false               # true: also others' messages in those conversations
+```
+
+- **YouTrack** is read through JetBrains' [`youtrack` CLI](https://github.com/JetBrains/youtrack-cli):
+  sign in once with `youtrack auth login https://example.youtrack.cloud` (browser, or `--permanent` for a
+  token). The CLI keeps the token in the OS keychain; `mwd` only runs read-only `youtrack raw /api/...`
+  requests (`YOUTRACK_RO=1`). My field changes, comments and created issues come from the activity stream
+  (`author=me`); others' changes on the issues found by `candidate_query` are context.
+- **Zulip** is read with the official [`zulip`](https://github.com/zulip/python-zulip-api) package.
+  Get the key file: Zulip → Personal settings → Account & privacy → API key → **Download zuliprc**, and
+  save it as `~/.zuliprc` (or set `zulip.zuliprc`). Messages I sent that day, grouped by channel (the topic
+  is kept) or DM. Announcements matching `broadcast_patterns` that I did not reply to are shown apart, as
+  in Teams.
 
 ---
 
@@ -261,10 +294,12 @@ are built from these addresses automatically.
 | GitHub | `gh api` | PRs, reviews, comments, issues (all 3 pages of events) |
 | Teams / Outlook | Microsoft 365 MCP (through `claude -p`) | My messages, meetings with confirmed attendance, sent mail |
 | Jira | REST API or MCP | Only my changes (changelog) and my comments |
+| YouTrack | `youtrack` CLI | My field changes, comments and created issues (activity stream) |
 | Confluence | REST API or MCP | Context; page views come from the browser |
 | Bitbucket | REST API or MCP | My actions in PRs (approve, comment, merge, push) |
 | Browser | Chrome history, work domains only | Which issues, pages and PRs I opened, and roughly how much time |
 | Telegram | Telethon, chat allowlist | My messages in allowed chats |
+| Zulip | `zulip` package, chat allowlist | My messages; optionally the rest of those conversations |
 
 ### Why MCP is "deterministic"
 
@@ -331,6 +366,9 @@ failures are retried with the same arguments.
   "needs sign-in": run `claude`, command `/mcp` → server → Authenticate.
   REST API tokens can also expire: `mwd doctor` will show "wrong or expired token".
 - In PR history, Bitbucket Cloud does not tell a push apart from other edits: they show up as "updated".
+- The YouTrack and Zulip adapters follow the vendors' API documentation and are tested against hand-written
+  answers in the documented shape, but have not yet been run against a live server. Zulip servers before 12.0 are
+  read by paging back from the newest message, which is slower for days long ago.
 - The working-day boundary is set in `me.day_starts_at`. For example, with `05:00`, work before 5 a.m.
   belongs to the previous day. Usual working hours are set in `me.usual_hours`, and insights
   point out only deviations from them.
@@ -340,7 +378,7 @@ failures are retried with the same arguments.
 ## Development
 
 ```bash
-uv sync --extra telegram --group dev
+uv sync --extra telegram --extra zulip --group dev
 uv run --group dev pytest
 uv run mwd run --open          # from source
 uv build                       # dist/*.whl and *.tar.gz
@@ -351,6 +389,58 @@ Releasing: bump `__version__` in `src/mwd/__init__.py`, commit, then push a matc
 (`git tag v0.3.0 && git push origin v0.3.0`). The `Release` workflow runs the tests, builds the
 archive and publishes a GitHub Release with `mwd-<version>.zip` and the wheel.
 
-Layout: `src/mwd/collectors/` — one collector per source; `mcp_gateway.py` — runs the
-fixed MCP calls; `rest_api.py` — the same calls through the Jira, Confluence and Bitbucket REST API; `stats.py` — metrics; `linking.py` — links actions to AI sessions;
-`summarize.py` — model input and output; `report/` — HTML.
+Layout: `src/mwd/collectors/` — one collector per source, each with its `PROVIDER`; `sources/` —
+source classes and the provider registry; `mcp_gateway.py` — runs the fixed MCP calls; `rest_api.py` —
+the same calls through the Jira, Confluence and Bitbucket REST API; `stats.py` — metrics; `linking.py` —
+links actions to AI sessions; `summarize.py` — model input and output; `report/` — HTML.
+
+### Adding a source
+
+The core (stats, history graph, prompt, reports, `mwd doctor`) never checks source names. It reads
+the meaning of each event from its **class** and **role** (`src/mwd/sources/classes.py`). The classes are:
+
+- Messenger
+- Mail
+- Calendar
+- Tracker
+- Code review
+- Wiki
+- VCS
+- AI sessions
+- Browser
+
+A source is a **provider** (`src/mwd/sources/provider.py`): one connection that can emit several
+classes. For example, Microsoft 365 emits Mail, Calendar and Messenger events.
+
+`collectors/youtrack.py` (Tracker) and `collectors/zulip.py` (Messenger) are small examples. To add one:
+
+1. Write `src/mwd/collectors/<name>.py`. It needs:
+   - `collect(day, src, cfg) -> SourceResult`;
+   - a `PROVIDER = Provider(...)` that lists the kinds it emits. Kinds belong to classes, not
+     products, so pick them from `KINDS` in `classes.py`: a YouTrack issue update is `issue_change`, a
+     Zulip message is `msg_sent` / `msg_received`. Set `agent_kinds` to the kinds an AI agent may have
+     posted (e.g. `{"issue_change", "issue_comment"}`).
+
+   Fill `Event.meta` as the class contract `META` in `classes.py` says: `issue`, `status`,
+   `chat_id`/`chat`, `repo` + `number`, and so on. Then entities, stats, the prompt rules and the
+   period report work with no extra code. Shared helpers build events in the class shape:
+   `tracker_common.issue_events` (an issue's changes and comments -> `issue_change` / `issue_comment` /
+   `issue_activity`) and `messenger_common` (`ChatPolicy` allowlist, `message_event`, `classify_broadcasts`).
+2. Add the module name to `MODULES` in `src/mwd/sources/__init__.py`.
+3. Put settings in `Provider.defaults` (or a `[sources.<name>]` block in `default_config.toml`) and
+   `personal.yaml` keys in `Provider.personal_keys`. A REST/MCP service sets `service=True`, which gives
+   it `url` / `access` / `vpn` / … and the generic `mwd doctor` check. Its REST adapter goes in `api_client`
+   (a `RestAPI` subclass with `whoami`).
+
+Hooks are optional and only needed when the class defaults don't fit:
+
+- `subject`, `view_subject`, `mentions` — entity keys;
+- `check` — the `mwd doctor` check;
+- `commands` — extra CLI commands;
+- `agent_commands` / `agent_mcp` — recognising AI-agent writes;
+- `init_question` / `init_details` — `mwd init`.
+
+`tests/test_sources.py` registers a fake tracker and a fake messenger and checks they flow through everything;
+`tests/test_adapters.py` runs the YouTrack and Zulip adapters against a fake `youtrack` CLI and a fake Zulip
+client. A source can also lean on an existing client: YouTrack runs JetBrains' CLI (`requires_bin`, its own
+`check`), Zulip uses the `zulip` package (an optional dependency in `pyproject.toml`).

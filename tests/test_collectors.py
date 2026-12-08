@@ -105,7 +105,7 @@ def test_validate_evidence_drops_unknown_ids():
 
 
 def test_event_extracts_jira_keys():
-    e = Event(id="1", source="m365", kind="teams_message", ts="2026-11-10T10:00:00+02:00",
+    e = Event(id="1", source="m365", kind="msg_sent", ts="2026-11-10T10:00:00+02:00",
               title="see ABC-518", body="and XYZ-1223")
     assert e.tags == ["ABC-518", "XYZ-1223"]
 
@@ -136,7 +136,7 @@ def test_jira_start_at_pagination():
 def test_bitbucket_discovery_from_events():
     from mwd.collectors.bitbucket import discover
 
-    evs = [Event(id="1", source="m365", kind="teams_message", ts="2026-11-10T10:00:00+02:00",
+    evs = [Event(id="1", source="m365", kind="msg_sent", ts="2026-11-10T10:00:00+02:00",
                  title="see https://git.example.com/projects/ABC/repos/widgets/pull-requests/344",
                  body="and https://git.example.com/users/john.doe/repos/tool/browse")]
     repos, prs, _ = discover(DAY, {"repos": ["acme/docs"], "web_host": "git.example.com"}, evs)
@@ -207,30 +207,30 @@ def test_teams_broadcasts_split_by_my_reply():
 
     # Russian text below is real-world sample data for the Russian broadcast pattern ("colleagues", "everyone").
     res = SourceResult("m365", events=[
-        ev("1", "teams_received", "10:00", "Коллеги, стенд упал", "A"),
-        ev("2", "teams_message", "10:05", "looking", "A"),
-        ev("3", "teams_received", "11:00", "Everyone please update deps", "B"),
-        ev("4", "teams_received", "12:00", "can you review my PR?", "C"),
+        ev("1", "msg_received", "10:00", "Коллеги, стенд упал", "A"),
+        ev("2", "msg_sent", "10:05", "looking", "A"),
+        ev("3", "msg_received", "11:00", "Everyone please update deps", "B"),
+        ev("4", "msg_received", "12:00", "can you review my PR?", "C"),
     ])
     classify_broadcasts(res, {"broadcast_patterns": ["everyone", "(^|\\W)(коллеги|всем)(\\W|$)"]})
     k = {e.id: (e.kind, e.meta.get("broadcast")) for e in res.events}
-    assert k["1"] == ("teams_received", "replied")
-    assert k["3"] == ("teams_broadcast", "ignored") and res.events[2].meta["context_only"]
-    assert k["4"] == ("teams_received", None)
+    assert k["1"] == ("msg_received", "replied")
+    assert k["3"] == ("msg_broadcast", "ignored") and res.events[2].meta["context_only"]
+    assert k["4"] == ("msg_received", None)
 
 
 def test_unread_mail_is_context_only():
-    spec = {"id": "mail_to_me", "kind": "email_received",
+    spec = {"id": "mail_to_me", "kind": "mail_received",
             "map": {"id": ["id"], "title": ["subject"], "ts": ["receivedDateTime"]},
-            "reclassify": [{"field": "sender", "match": "^sa_", "kind": "email_notification", "context_only": True},
+            "reclassify": [{"field": "sender", "match": "^sa_", "kind": "mail_notification", "context_only": True},
                            {"field": "isRead", "equals": False, "context_only": True, "meta": {"unread": True}}]}
     base = {"subject": "s", "receivedDateTime": "2026-11-10T10:00:00Z"}
     unread = item_to_event("m365", spec, {**base, "id": "1", "sender": "bob@x", "isRead": False}, DAY)
     read = item_to_event("m365", spec, {**base, "id": "2", "sender": "bob@x", "isRead": True}, DAY)
     bot = item_to_event("m365", spec, {**base, "id": "3", "sender": "sa_bb@x", "isRead": False}, DAY)
-    assert unread.kind == "email_received" and unread.meta["unread"] and unread.meta["context_only"]
-    assert read.kind == "email_received" and not read.meta.get("context_only")
-    assert bot.kind == "email_notification" and "unread" not in bot.meta
+    assert unread.kind == "mail_received" and unread.meta["unread"] and unread.meta["context_only"]
+    assert read.kind == "mail_received" and not read.meta.get("context_only")
+    assert bot.kind == "mail_notification" and "unread" not in bot.meta
 
 
 def test_people_matching():
@@ -275,10 +275,10 @@ def test_jira_only_my_changes_and_comments(monkeypatch):
     cfg = {"identity": {"email": "me@x"}, "mcp_fetcher": {}, "_context_events": []}
     res = jira.collect(DAY, {"candidate_jql": "x", "url_template": "u/{key}"}, cfg)
     kinds = sorted(e.kind for e in res.events)
-    assert kinds == ["jira_activity", "jira_change", "jira_comment"]
-    change = next(e for e in res.events if e.kind == "jira_change")
+    assert kinds == ["issue_activity", "issue_change", "issue_comment"]
+    change = next(e for e in res.events if e.kind == "issue_change")
     assert "duedate" in change.body and not change.meta["status_change"]
-    assert next(e for e in res.events if e.kind == "jira_activity").meta["context_only"]
+    assert next(e for e in res.events if e.kind == "issue_activity").meta["context_only"]
 
 
 def test_browser_dwell_and_privacy(tmp_path):
@@ -300,7 +300,7 @@ def test_browser_dwell_and_privacy(tmp_path):
     db.commit()
     db.close()
     rules = [{"like": "https://jira.example.com/%", "pattern": r"jira\.example\.com/browse/([A-Z]+-\d+)", "id": r"\1",
-              "kind": "jira_view", "site": "jira"}]
+              "kind": "issue_view", "site": "jira"}]
     res = browser.collect(DAY, {"chrome_dir": str(tmp_path), "rules": rules, "max_dwell_min": 15,
                                 "skip_pattern": "login"}, {})
     assert [e.meta["page"] for e in res.events] == ["ABC-1", "ABC-1"]
@@ -336,12 +336,12 @@ def test_prs_counted_distinct_and_jira_noise_keys_ignored():
     from mwd.stats import compute_stats, workstream_key
 
     evs = [_ev(str(i), "pr_review_comment", "10:0%d" % i, repo="o/r", number=5900) for i in range(6)]
-    evs += [_ev("m", "pr", "11:00", repo="o/r", number=5853), _ev("o", "pr_activity", "11:05", repo="o/r", number=1, context_only=True)]
+    evs += [_ev("m", "pr_opened", "11:00", repo="o/r", number=5853), _ev("o", "pr_activity", "11:05", repo="o/r", number=1, context_only=True)]
     st = compute_stats(DAY, evs, now=datetime.fromisoformat("2026-11-11T00:00:00+02:00"))
     assert st["prs"] == 2 and st["pr_actions"] == 7
-    e = Event(id="t", source="m365", kind="teams_message", ts="2026-11-10T10:00:00+02:00", title="see ADR-0007 and ABC-1")
+    e = Event(id="t", source="m365", kind="msg_sent", ts="2026-11-10T10:00:00+02:00", title="see ADR-0007 and ABC-1")
     assert workstream_key(e, {"ABC"}) == "ABC-1"
-    e2 = Event(id="t2", source="m365", kind="teams_message", ts="2026-11-10T10:00:00+02:00", title="ADR-0007", meta={"chatId": "19:abc"})
+    e2 = Event(id="t2", source="m365", kind="msg_sent", ts="2026-11-10T10:00:00+02:00", title="ADR-0007", meta={"chatId": "19:abc"})
     assert workstream_key(e2, {"ABC"}) == "chat:19:abc"
 
 
@@ -397,11 +397,11 @@ def test_meeting_invitation_mail_from_organizer():
 
     res = SourceResult("m365", events=[
         Event(id="m", source="m365", kind="meeting", ts="2026-11-10T15:00:00+02:00", title="Widget sync - open qestions", actor="Ivan Petrov"),
-        Event(id="a", source="m365", kind="email_received", ts="2026-11-10T09:00:00+02:00", title="Widget sync - open questions", actor="Ivan Petrov"),
-        Event(id="b", source="m365", kind="email_received", ts="2026-11-10T09:30:00+02:00", title="RE: Widget sync - open questions", actor="Jane Roe"),
+        Event(id="a", source="m365", kind="mail_received", ts="2026-11-10T09:00:00+02:00", title="Widget sync - open questions", actor="Ivan Petrov"),
+        Event(id="b", source="m365", kind="mail_received", ts="2026-11-10T09:30:00+02:00", title="RE: Widget sync - open questions", actor="Jane Roe"),
     ])
     classify_invites(res)
-    assert [e.kind for e in res.events] == ["meeting", "email_invite", "email_received"]
+    assert [e.kind for e in res.events] == ["meeting", "mail_invite", "mail_received"]
 
 
 def test_chat_id_from_teams_link():
@@ -420,7 +420,7 @@ def test_agent_writes_linked_to_my_github_comments():
                     meta={"agent_writes": [["2026-11-10T10:05:00+02:00", "github", "gh pr review 5900 --comment"]]})
     by_agent = _ev("c1", "pr_review", "10:05", source="github")
     by_hand = _ev("c2", "pr_review_comment", "11:30", source="github")
-    jira = _ev("j", "jira_comment", "10:05", source="jira")  # different target system: not linked
+    jira = _ev("j", "issue_comment", "10:05", source="jira")  # different target system: not linked
     assert link_agent_writes([session, by_agent, by_hand, jira]) == 1
     assert by_agent.meta["via_agent"].startswith("claude_code") and "via_agent" not in by_hand.meta
     assert "via_agent" not in jira.meta
@@ -474,13 +474,13 @@ def test_agent_link_respects_repo_and_get():
 
 
 def test_agent_link_kind_and_number():
-    from mwd.linking import kind_compatible
+    from mwd.collectors.github import kind_compatible
 
     assert kind_compatible("gh pr review 5848 --approve", "pr_review", 5848)
     assert not kind_compatible("gh pr review 5848 --approve", "pr_review", 5738)
     assert not kind_compatible("gh pr create --repo o/r --base main", "pr_review", 5738)
-    assert not kind_compatible("gh pr create --repo o/r --base main", "issue", 5658)
-    assert kind_compatible("gh issue create --title Epic", "issue", 5870)
+    assert not kind_compatible("gh pr create --repo o/r --base main", "issue_created", 5658)
+    assert kind_compatible("gh issue create --title Epic", "issue_created", 5870)
     assert kind_compatible("gh api repos/o/r/pulls/5848/comments -f body=x", "pr_review_comment", 5848)
 
 
@@ -492,9 +492,9 @@ def test_active_minutes_union():
               title="s", meta={"spans": [["2026-11-10T10:00:00+02:00", "2026-11-10T11:00:00+02:00"]]}),
         _ev("m", "meeting", "10:30", "11:00", attendance="attended",
             call_start="2026-11-10T10:30:00+02:00", call_end="2026-11-10T11:30:00+02:00"),
-        _ev("msg", "teams_message", "12:00", source="m365"),
-        _ev("b", "jira_view", "12:01", "12:11", source="browser", dwell_min=10),
-        _ev("in", "teams_received", "13:00", source="m365"),  # incoming: not my time
+        _ev("msg", "msg_sent", "12:00", source="m365"),
+        _ev("b", "issue_view", "12:01", "12:11", source="browser", dwell_min=10),
+        _ev("in", "msg_received", "13:00", source="m365"),  # incoming: not my time
     ]
     st = compute_stats(DAY, evs, now=datetime.fromisoformat("2026-11-11T00:00:00+02:00"))
     assert st["active_minutes"] == 90 + 11   # 10:00–11:30 + 12:00–12:11
@@ -563,7 +563,7 @@ def test_from_cache_run_never_wipes_good_cache(tmp_path, monkeypatch):
     cfg = {"sources": {"git": {"enabled": True}, "discord": {"enabled": False}, "jira": {"enabled": True}}}
     day = _Day.of(_date(2026, 11, 2))
     cache = Cache(str(tmp_path), "2026-11-02")
-    ev = Event(id="j1", source="jira", kind="jira_change", ts="2026-11-02T10:00:00+02:00", title="ABC-1")
+    ev = Event(id="j1", source="jira", kind="issue_change", ts="2026-11-02T10:00:00+02:00", title="ABC-1")
     cache.save_source(SR("git"))
     cache.save_source(SR("jira", events=[ev]))
     out = cli.collect_all(day, cfg, ["git", "discord", "jira"], cache, True, {})
