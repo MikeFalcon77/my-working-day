@@ -29,6 +29,16 @@ servers (REST API or MCP) it is collected from.
 
 ### Install from the archive
 
+Download `mwd-<version>.zip` from the [latest release](https://github.com/MikeFalcon77/my-working-day/releases/latest)
+(the repository is private, so you need access to it), or with the GitHub CLI:
+
+```bash
+gh release download --repo MikeFalcon77/my-working-day --pattern 'mwd-*.zip'
+```
+
+You can also build the archive from source: `./packaging/build-dist.sh` (see [Development](#development)).
+Then unpack it and run the installer:
+
 ```bash
 unzip mwd-0.3.0.zip && cd mwd-0.3.0
 ./install.sh
@@ -336,6 +346,10 @@ uv run mwd run --open          # from source
 uv build                       # dist/*.whl and *.tar.gz
 ./packaging/build-dist.sh      # install archive: dist/mwd-<version>.zip
 ```
+
+Releasing: bump `__version__` in `src/mwd/__init__.py`, commit, then push a matching tag
+(`git tag v0.3.0 && git push origin v0.3.0`). The `Release` workflow runs the tests, builds the
+archive and publishes a GitHub Release with `mwd-<version>.zip` and the wheel.
 
 Layout: `src/mwd/collectors/` — one collector per source; `mcp_gateway.py` — runs the
 fixed MCP calls; `rest_api.py` — the same calls through the Jira, Confluence and Bitbucket REST API; `stats.py` — metrics; `linking.py` — links actions to AI sessions;
