@@ -232,10 +232,18 @@ The JSON object after "input:" is the complete tool input: pass its keys as the 
 tool parameters, unchanged — do not wrap it, rename keys, add, drop or reformat values.
 Keep JSON types exactly: numbers stay numbers (25, not "25"), booleans stay booleans.
 Do not retry with different arguments if a call fails. Do not analyze or summarize results.
+A listed tool that is not loaded yet: load it with ToolSearch ("select:<tool name>") first, then call it.
 When all calls are done, reply with the single word DONE.
 
 {calls}
 """
+
+
+# `claude -p` flags that keep a headless run to MCP tools. Not `--tools ""`: since Claude Code 2.1.35x any --tools
+# value also keeps the claude.ai connectors from loading. Their tools are deferred (reached through ToolSearch);
+# in -p mode every tool not in --allowedTools is denied, and the built-ins that act on the machine are also disallowed.
+CLAUDE_NO_BUILTINS = ["--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "Read", "Glob", "Grep",
+                      "WebFetch", "WebSearch", "Task", "Agent", "Skill"]
 
 
 class ClaudeMCP:
@@ -264,8 +272,8 @@ class ClaudeMCP:
             "--effort", self.effort,
             "--output-format", "stream-json", "--verbose",
             "--no-session-persistence",
-            "--tools", "",
-            "--allowedTools", *tools,
+            "--allowedTools", "ToolSearch", *tools,
+            *CLAUDE_NO_BUILTINS,
         ]
         with tempfile.TemporaryDirectory(prefix="mwd-fetch-") as cwd:
             try:

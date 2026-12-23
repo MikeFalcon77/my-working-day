@@ -18,7 +18,7 @@ from .checks import FAIL, print_checklist, run_checks
 from .collectors import COLLECTORS, PHASE2
 from .collectors.base import run_collector
 from .config import load_config
-from .mcp_gateway import DirectMCP, TransportError, claude_server_prefix
+from .mcp_gateway import CLAUDE_NO_BUILTINS, DirectMCP, TransportError, claude_server_prefix
 from .models import Event, SourceResult
 from .report.render import render_report
 from .linking import link_agent_writes
@@ -253,7 +253,7 @@ def cmd_probe(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
         with tempfile.TemporaryDirectory() as cwd:
             proc = subprocess.run(
                 ["claude", "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-                 "--tools", "", "--model", cfg["mcp_fetcher"]["model"], "--max-turns", "1"],
+                 *CLAUDE_NO_BUILTINS, "--model", cfg["mcp_fetcher"]["model"], "--max-turns", "1"],
                 input="Reply OK.", capture_output=True, text=True, timeout=180, cwd=cwd)
         for line in proc.stdout.splitlines():
             try:
