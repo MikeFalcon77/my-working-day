@@ -38,6 +38,15 @@ parallel = 4     # concurrent fetcher runs per source (a source may override)
 retries = 3
 throttle_backoff_s = 20
 
+# My time in AI sessions: only around my own inputs (prompts I typed, interrupts, answers to questions).
+# Each input is a window [t - prompt_lead_min, t + prompt_tail_min]; windows closer than human_gap_min merge.
+# The rest of the time the agent ran is "agents time" (shown apart, not my active time).
+# Changing these needs a re-collect of the sessions: mwd run --refresh claude_code,codex
+[stats]
+prompt_lead_min = 5    # reading the answer and typing before a prompt
+prompt_tail_min = 1    # watching the agent start
+human_gap_min = 15     # prompts closer than this: I stayed with the session in between
+
 # Token usage of AI sessions (Claude Code / Codex logs): "where the tokens went" + waste signals.
 # Changing these needs a re-collect of the sessions: mwd run --refresh claude_code,codex
 [ai]

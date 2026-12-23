@@ -19,9 +19,11 @@ def _types(*roles: str) -> set[str]:
 
 # Daily metrics taken from each day's stats.json, in display order.
 METRICS = [
-    ("active_minutes", "Active time", "min"),
+    ("active_minutes", "My active time", "min"),
     ("meeting_minutes", "Meetings (actual)", "min"),
-    ("ai_minutes", "AI sessions", "min"),
+    ("ai_minutes", "Agents time", "min"),
+    ("agent_unattended_minutes", "…agents without me", "min"),
+    ("mac_minutes", "At the Mac", "min"),
     ("messages_sent", "Messages", "n"),
     ("pr_actions", "PR actions", "n"),
     ("own_pr_actions", "…in my PRs", "n"),

@@ -124,7 +124,7 @@ What history gives you:
   the same event: PR ↔ the agent session it was commented from; PR ↔ Jira key from the branch;
   chat ↔ PR that was linked there.
 - **Period report** (`mwd week`, `mwd month`, `mwd period`):
-  - charts by day: active time, meetings, AI, messages, actions in my own and other people's PRs, through
+  - charts by day: my active time, meetings, agents time (and without me), time at the Mac, messages, actions in my own and other people's PRs, through
     an agent, context switches, working-day window against the usual hours;
   - averages per working day and Δ compared to the previous period of the same length. Days without data are "no data", not
     zero;
@@ -288,8 +288,9 @@ zulip:
 
 | Source | From where | What counts as mine |
 |---|---|---|
-| Claude Code | `~/.claude/projects/**.jsonl` (+ subagents) | Sessions, prompts, changed files, active intervals, token usage |
+| Claude Code | `~/.claude/projects/**.jsonl` (+ subagents) | Sessions, the prompts I typed, changed files, when the agent ran, token usage |
 | Codex | `~/.codex/sessions/**` | The same + share of the weekly limit |
+| Mac activity (macOS) | `pmset -g log` | Not an action: when I used the keyboard/mouse and when the Mac slept (a check of my time) |
 | Git | `git log --all --reflog --no-merges` in the folders from `git.roots` | Commits where I am the author (by author date) |
 | GitHub | `gh api` | PRs, reviews, comments, issues (all 3 pages of events) |
 | Teams / Outlook | Microsoft 365 MCP (through `claude -p`) | My messages, meetings with confirmed attendance, sent mail |
@@ -331,9 +332,22 @@ failures are retried with the same arguments.
 - **Through an AI agent.** A comment, review or action in GitHub/Bitbucket/Jira is marked "🤖 via
   agent" if your Claude Code or Codex session has a matching record. The system, repository,
   action type, number and time are compared. The action still counts as yours.
-- **Time.** The header shows two totals. **Active time (from data)** is a deterministic union of
-  intervals with no double counting: AI sessions, confirmed calls, time on work pages,
-  ~3 minutes per action. **Allocated (estimate)** is the model's estimate.
+- **Time.** My time and the agents' time are counted apart: an agent left running overnight is not my work day.
+  - **My active time** is a deterministic union of intervals with no double counting:
+    - in AI sessions, only the minutes around my own input: each prompt I typed, interrupt or answer to the
+      agent's question is a window from 5 minutes before to 1 minute after it, and inputs less than 15 minutes
+      apart join into one stretch (`[stats]` in the config);
+    - confirmed calls, time on work pages, ~3 minutes per action.
+
+    Prompts that came from a script, a workflow, a subagent report or a background task are not mine. Claude Code
+    marks typed prompts (`origin: human`). Headless runs (`claude -p`, `codex exec`) and Codex subagents are
+    *automated* sessions.
+  - **Agents time** is the wall-clock time any agent ran. Next to it: agent time summed over parallel sessions and
+    the part when the agents worked **without me**.
+  - **At the Mac** is keyboard/mouse time from the macOS power log, as a check (it includes non-work use). While the
+    Mac slept or its screen was off, desk actions (commits, PRs, issue changes) are taken as an agent's and do not
+    count. Messages, mail and calls do, because they may come from the phone.
+  - **Allocated (estimate)** is the model's estimate.
 
 ### Telegram
 
@@ -369,6 +383,10 @@ failures are retried with the same arguments.
 - The YouTrack and Zulip adapters follow the vendors' API documentation and are tested against hand-written
   answers in the documented shape, but have not yet been run against a live server. Zulip servers before 12.0 are
   read by paging back from the newest message, which is slower for days long ago.
+- macOS keeps its power log for about a week, so Mac activity exists only for days collected within that week:
+  run mwd daily. Without it, my time is still counted from my own actions.
+- My time inside AI sessions is estimated from my inputs. Long reading of an agent's answer or a review in the
+  IDE without a prompt counts only the minutes before the next prompt.
 - The working-day boundary is set in `me.day_starts_at`. For example, with `05:00`, work before 5 a.m.
   belongs to the previous day. Usual working hours are set in `me.usual_hours`, and insights
   point out only deviations from them.

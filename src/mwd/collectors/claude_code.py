@@ -51,6 +51,24 @@ def _results(u: Usage, content: Any, ts: Any) -> None:
             u.result(b.get("tool_use_id"), ts, _result_chars(text), bool(b.get("is_error")))
 
 
+ASKS_ME = {"AskUserQuestion", "ExitPlanMode"}
+
+
+def _is_human(r: dict[str, Any]) -> bool:
+    """A prompt I typed. Claude Code marks it origin.kind = human; other kinds are subagent hand-backs,
+    task notifications, wakeups. Older logs have no origin: typed unless the session is headless (sdk-cli)."""
+    origin = r.get("origin")
+    if isinstance(origin, dict):
+        return origin.get("kind") == "human"
+    return r.get("entrypoint") != "sdk-cli"
+
+
+def _answered(content: Any, asked: set[str]) -> bool:
+    return isinstance(content, list) and any(
+        isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in asked
+        and not b.get("is_error") for b in content)
+
+
 def parse_subagent(path: Path, day: Day) -> Usage:
     u = Usage()
     with path.open(encoding="utf-8", errors="replace") as fh:
@@ -76,6 +94,8 @@ def parse_subagent(path: Path, day: Day) -> Usage:
 def parse_session(path: Path, day: Day) -> SessionAcc:
     acc = SessionAcc("claude_code", path.stem)
     u = acc.usage
+    asked: set[str] = set()  # tool_use ids of questions to me (AskUserQuestion, plan approval)
+    headless = False
     with path.open(encoding="utf-8", errors="replace") as fh:
         for line in fh:
             try:
@@ -107,6 +127,9 @@ def parse_session(path: Path, day: Day) -> SessionAcc:
             content = msg.get("content")
             if t == "user":
                 _results(u, content, ts)
+                headless = headless or r.get("entrypoint") == "sdk-cli"
+                if _answered(content, asked):
+                    acc.human.append(ts)  # my answer to a question / plan approval
                 if r.get("isMeta") or r.get("isCompactSummary"):
                     continue
                 texts = [content] if isinstance(content, str) else [
@@ -115,9 +138,14 @@ def parse_session(path: Path, day: Day) -> SessionAcc:
                 text = clean_prompt("\n".join(texts))
                 if text.startswith("[Request interrupted"):
                     u.interrupts += 1
+                    acc.human.append(ts)
                 elif text:
                     acc.prompts.append((ts, text))
                     u.prompt(len(text))
+                    if _is_human(r):
+                        acc.human.append(ts)
+                    else:
+                        acc.agent_prompts += 1
             else:
                 acc.model = msg.get("model") or acc.model
                 call = _usage(u, r, ts, len(acc.prompts) - 1)
@@ -127,6 +155,8 @@ def parse_session(path: Path, day: Day) -> SessionAcc:
                     if b.get("type") == "tool_use":
                         name = b.get("name", "?")
                         acc.count_tool(name)
+                        if name in ASKS_ME:
+                            asked.add(b.get("id"))
                         inp: dict[str, Any] = b.get("input") or {}
                         u.use(call, b.get("id"), name, inp)
                         if name in EDIT_TOOLS and inp.get("file_path"):
@@ -137,6 +167,10 @@ def parse_session(path: Path, day: Day) -> SessionAcc:
                             acc.note_tool(ts, name)
                     elif b.get("type") == "text" and b.get("text", "").strip():
                         acc.last_answer = b["text"]
+    # A headless run (claude -p from a script or workflow) with no input of mine is agent work.
+    acc.automated = headless and not acc.human
+    if acc.automated:
+        acc.agent_prompts = len(acc.prompts)
     for sp in sorted((path.parent / path.stem / "subagents").glob("agent-*.jsonl")):
         try:
             su = parse_subagent(sp, day)
@@ -161,7 +195,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
             continue
         if is_excluded(acc.cwd, excl):
             continue
-        ev = acc.to_event("claude_code", int(src.get("max_prompts_per_session", 40)))
+        ev = acc.to_event("claude_code", int(src.get("max_prompts_per_session", 40)), cfg.get("stats"))
         if ev:
             tokens = summarize(acc.usage, "claude_code", acc.prompts, cfg.get("ai") or {})
             if tokens:

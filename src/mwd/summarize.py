@@ -109,6 +109,10 @@ Task: write an honest report "what I did and what I got done" for the working da
   in the session's last_answer). Otherwise it is "in progress".
 - AI sessions: user prompts show WHAT the user did through the agent; files_changed/links are the
   result. Merge sessions and PRs/tickets into one workstream if they are the same task.
+  Agents work without me: spans/active_minutes of a session are when the AGENT ran, my_spans/my_minutes are
+  my own time in it (around the prompts I typed). automated=true: the session was started by a script,
+  workflow or another agent, not by me — report its results, but it is not my time.
+  A desk action (commit, PR, issue change) while the computer slept was made by an agent.
 - Events with context_only=true, mail_notification (automated emails) and incoming messages
   (mail_received: emails from people sent to me directly in To/CC; msg_received) are context, not my actions.
   mail_received with no reply from me may go to "tomorrow" if it needs a reaction.
@@ -133,9 +137,11 @@ Task: write an honest report "what I did and what I got done" for the working da
   if the messages confirm it, otherwise leave it empty.
 - time_allocation: minutes per category (meetings, code/AI agents, review, communication,
   documentation, …); keep it consistent with the metrics: meeting_minutes = confirmed meetings,
-  meeting_minutes_unknown = unconfirmed meetings (do not count them in full), ai_minutes.
-  The time_allocation total should not be much higher than active_minutes (deterministic active time)
-  without a clear reason; parallel work (agent + meeting) counts once.
+  meeting_minutes_unknown = unconfirmed meetings (do not count them in full), ai_my_minutes (my time in AI
+  sessions). ai_minutes is how long agents ran (agent_unattended_minutes of it without me): NOT my time.
+  The time_allocation total should not be higher than active_minutes (my deterministic active time)
+  without a clear reason; parallel work (agent + meeting) counts once. mac_minutes (keyboard/mouse on the Mac,
+  if present) is a check that includes non-work use. In insights you may note how much agents worked without me.
 - "Done" is only what MY events confirm (not context_only): my merge/opened PR,
   my commit, my issue_change/issue_comment, my message. If someone else merged a PR, it is context.
 - In meetings give each meeting a status: attended, not attended (not_attended), can't check
@@ -194,7 +200,9 @@ def event_line(e: Event, body_limit: int, projects: set[str] | None = None, day_
     if e.actor:
         d["actor"] = e.actor
     m = e.meta
-    for k in ("branch", "action", "n_prompts", "active_minutes", "links", "state", "context_only", "isOrganizer",
+    if m.get("automated"):
+        d["automated"] = True
+    for k in ("branch", "action", "n_prompts", "n_agent_prompts", "active_minutes", "my_minutes", "links", "state", "context_only", "isOrganizer",
               "attendance", "attendance_reason", "my_response", "call_minutes", "call_participants", "bulk_update",
               "broadcast", "my_reply_at", "unread", "dwell_min", "status_change", "by", "via_agent"):
         if m.get(k) not in (None, [], ""):

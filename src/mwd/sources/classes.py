@@ -1,7 +1,7 @@
 """Source classes: what kind of system a source is, independent of which product it is.
 
 Messenger (Telegram, Teams chats, Zulip…), Mail, Calendar, Tracker (Jira, YouTrack, GitHub Issues…),
-Code review (GitHub PRs, Bitbucket…), Wiki (Confluence, Notion…), VCS, AI sessions, Browser.
+Code review (GitHub PRs, Bitbucket…), Wiki (Confluence, Notion…), VCS, AI sessions, Browser, Presence.
 
 Event kinds belong to classes, not to products: a Telegram message and a Zulip message are both
 `msg_sent`; the source says which system it came from. The core (stats, entities, the LLM prompt, the
@@ -22,10 +22,12 @@ WIKI = "wiki"
 VCS = "vcs"
 AI = "ai_sessions"
 BROWSER = "browser"
+PRESENCE = "presence"
 
 CLASS_LABELS = {
     MESSENGER: "Messengers", MAIL: "Mail", CALENDAR: "Calendar", TRACKER: "Trackers", CODE_REVIEW: "Code review",
     WIKI: "Wiki / docs", VCS: "Version control", AI: "AI agent sessions", BROWSER: "Browser",
+    PRESENCE: "Presence",
 }
 
 
@@ -94,6 +96,9 @@ KINDS: dict[str, Kind] = {k.name: k for k in [
     _k("pr_view", BROWSER, target_cls=CODE_REVIEW, prompt="I opened a PR page"),
     _k("page_view", BROWSER, target_cls=WIKI, prompt="I opened a wiki page"),
     Kind("view", BROWSER, "view", prompt="I opened a work page (user-defined rule)"),
+    # presence: when I was at the computer (a cross-check of active time, not an action)
+    Kind("presence", PRESENCE, "presence", mine=False,
+         prompt="when I used the computer (keyboard/mouse stretches); a check of my active time, not work by itself"),
 ]}
 
 
@@ -115,10 +120,12 @@ META = {
     CALENDAR: {"attendance": "attended | not_attended | unknown", "call_minutes": "real call length"},
     VCS: {"repo": "repository", "branch": "branch (issue keys in it are mentions)"},
     WIKI: {"page": "page id", "space.key": "space"},
-    AI: {"session_id": "session id", "spans": "[[start, end], …] active intervals",
+    AI: {"session_id": "session id", "spans": "[[start, end], …] when the agent ran",
+         "my_spans": "[[start, end], …] my time in it (around my prompts)", "automated": "started without me",
          "agent_writes": "[[ts, provider, command], …] writes the agent made"},
     BROWSER: {"site": "provider of the page", "page": "id of the page there (ABC-12, org/repo#5)",
               "dwell_min": "minutes on the page"},
+    PRESENCE: {"spans": "[[start, end], …] keyboard/mouse use", "asleep": "[[start, end], …] computer asleep"},
 }
 # The entity role a class's events are about (Provider.entity_types), for the class default hooks.
 SUBJECT_ROLES = {TRACKER: ("ticket", "issue"), CODE_REVIEW: ("pr",), MESSENGER: ("chat",)}

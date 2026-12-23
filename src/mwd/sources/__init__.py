@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 # Collection order (and the default order of `mwd run` / `mwd doctor`); the report uses Provider.order.
 MODULES = [
     "claude_code", "codex", "git", "github", "browser", "m365", "jira", "youtrack", "confluence", "bitbucket", "telegram", "zulip", "discord",
+    "mac_activity",
 ]
 _extra: list[Provider] = []  # registered at run time (tests, plugins)
 

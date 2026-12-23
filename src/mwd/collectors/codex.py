@@ -68,6 +68,7 @@ def parse_session(path: Path, day: Day) -> SessionAcc:
     acc = SessionAcc("codex", "-".join(path.stem.split("-")[-5:]))
     u = acc.usage
     fallback_prompts = []
+    fallback_human: list = []
     # Per-response usage records are exact; older logs only have cumulative token_count events.
     with path.open(encoding="utf-8", errors="replace") as fh:
         per_response = any('"token_usage_record"' in line for line in fh)
@@ -81,6 +82,11 @@ def parse_session(path: Path, day: Day) -> SessionAcc:
             t, p = r.get("type"), r.get("payload") or {}
             ts = parse_ts(r.get("timestamp"))
             if t == "session_meta":
+                # Subagent threads and `codex exec` runs were started by an agent or a script, not by me.
+                src_ = p.get("source")
+                if (isinstance(src_, dict) and "subagent" in src_) or p.get("originator") == "codex_exec" \
+                        or src_ == "exec":
+                    acc.automated = True
                 acc.session_id = p.get("id") or acc.session_id
                 acc.cwd = p.get("cwd") or acc.cwd
                 acc.branch = (p.get("git") or {}).get("branch") or acc.branch
@@ -107,12 +113,14 @@ def parse_session(path: Path, day: Day) -> SessionAcc:
                     u.rate.append((r.get("timestamp"), float(prim["used_percent"]), prim.get("resets_at")))
             elif t == "event_msg" and pt == "turn_aborted":
                 u.interrupts += 1
+                acc.human.append(ts)
             elif t == "event_msg" and pt == "item_completed":
                 item = p.get("item") or {}
                 if item.get("type") == "UserMessage":
                     text = clean_prompt(_text_of(item.get("content")))
                     if text:
                         acc.prompts.append((ts, text))
+                        acc.human.append(ts)
                         u.prompt(len(text))
             elif t == "event_msg" and pt == "task_complete" and p.get("last_agent_message"):
                 acc.last_answer = p["last_agent_message"]
@@ -120,6 +128,7 @@ def parse_session(path: Path, day: Day) -> SessionAcc:
                 text = clean_prompt(_text_of(p.get("content")))
                 if text:
                     fallback_prompts.append((ts, text))
+                    fallback_human.append(ts)
             elif t == "response_item" and pt in ("function_call_output", "custom_tool_call_output"):
                 u.result(p.get("call_id"), ts, _chars(p.get("output")))
             elif t == "response_item" and pt in ("custom_tool_call", "function_call", "local_shell_call"):
@@ -131,6 +140,9 @@ def parse_session(path: Path, day: Day) -> SessionAcc:
                     acc.files.add(f)
     if not acc.prompts:
         acc.prompts = fallback_prompts
+        acc.human = fallback_human + acc.human
+    if acc.automated:
+        acc.human, acc.agent_prompts = [], len(acc.prompts)
     return acc
 
 
@@ -149,7 +161,7 @@ def collect(day: Day, src: dict[str, Any], cfg: dict[str, Any]) -> SourceResult:
         if is_excluded(acc.cwd, excl):
             continue
         acc.title = names.get(acc.session_id)
-        ev = acc.to_event("codex", int(src.get("max_prompts_per_session", 40)))
+        ev = acc.to_event("codex", int(src.get("max_prompts_per_session", 40)), cfg.get("stats"))
         if ev:
             tokens = summarize(acc.usage, "codex", acc.prompts, cfg.get("ai") or {})
             if tokens:

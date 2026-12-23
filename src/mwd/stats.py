@@ -37,6 +37,8 @@ def is_my_action(e: Event) -> bool:
     k = sources.kind_of(e)
     if e.meta.get("context_only") or e.meta.get("ts_missing") or (k is not None and not k.mine):
         return False
+    if e.meta.get("automated"):  # an AI session started without me (headless run, subagent): agent work
+        return False
     if k is not None and k.cls == CALENDAR:
         return e.meta.get("attendance") == "attended"
     return True
@@ -119,27 +121,43 @@ def compute_stats(day: Day, events: list[Event], now: datetime | None = None,
     # Unverified slots: only the part already passed, minus time confirmed in another call.
     unknown_iv = [iv for iv in (_clip(day, _dt(e.ts), min(_dt(e.end), now)) for e in unknown) if iv]  # type: ignore[arg-type]
     unknown_iv = subtract(unknown_iv, meeting_iv)
-    ai_iv = [
-        (_dt(a), max(_dt(b), _dt(a) + timedelta(minutes=1)))
-        for e in events if e.kind in session_k
-        for a, b in e.meta.get("spans", [])
-    ]
+    sessions = [e for e in events if e.kind in session_k]
+    # When agents ran (any session, mine or automated) — agents time, not my time.
+    ai_iv = [(_dt(a), max(_dt(b), _dt(a) + timedelta(minutes=1))) for e in sessions for a, b in e.meta.get("spans", [])]
+    # Keyboard/mouse use and sleep of the computer (presence class), when collected.
+    presence = [e for e in events if e.kind == "presence"]
+    mac_iv = [(_dt(a), _dt(b)) for e in presence for a, b in e.meta.get("spans", [])]
+    asleep = [(_dt(a), _dt(b)) for e in presence for a, b in e.meta.get("asleep", [])]
+    # My time in AI sessions: around my own inputs (meta.my_spans), never while the computer slept.
+    # Caches written before my_spans existed fall back to the agent's spans (the old behavior).
+    def away(e: Event) -> bool:
+        """A desk action (commit, PR, issue, page…) while the computer slept or its screen was off:
+        an agent's, not mine. Messages, mail and calls may come from the phone: they always count."""
+        k = sources.kind_of(e)
+        if not asleep or (k is not None and k.cls in (MESSENGER, MAIL, CALENDAR)):
+            return False
+        t = _dt(e.ts)
+        return any(a <= t < b for a, b in asleep)
+
+    my_ai_iv = subtract([iv for e in sessions if not e.meta.get("automated") for iv in _my_spans(e)], asleep)
     by_kind = Counter(e.kind for e in events)
     by_source = Counter(e.source for e in events)
     mine = [e for e in events if is_my_action(e)]
     # Deterministic active time: union (no double counting) of AI-session spans, confirmed calls,
     # work-page views and a short slot per point action (message, commit, comment, Jira change).
     point = timedelta(minutes=point_minutes)
-    active_iv = list(ai_iv) + list(meeting_iv)
+    active_iv = list(my_ai_iv) + list(meeting_iv)
     for e in mine:
-        if e.kind in session_k | meeting_k:
+        if e.kind in session_k | meeting_k or away(e):
             continue
         a = _dt(e.ts)
         b = _dt(e.end) if e.end and is_view(e) else a + point
         if b > a:
             active_iv.append((a, min(b, now)))
     active_iv = [iv for iv in (_clip(day, a, b) for a, b in active_iv if b > a) if iv]
-    spans = [_actual(e) if e.kind in meeting_k else (_dt(e.ts), _dt(e.end) if e.end else _dt(e.ts)) for e in mine]
+    spans = [_actual(e) if e.kind in meeting_k else (_dt(e.ts), _dt(e.end) if e.end else _dt(e.ts))
+             for e in mine if e.kind not in session_k and not away(e)] + subtract([iv for e in mine if e.kind in session_k
+                                                                   for iv in _my_spans(e)], asleep)
     active = [t for a, b in spans for t in (a, b)]
     active = [t for t in active if day.contains(t) and t <= now]
     known = known_projects(events, projects)
@@ -164,9 +182,17 @@ def compute_stats(day: Day, events: list[Event], now: datetime | None = None,
         "meetings_upcoming": len(upcoming),
         "meetings_missed": len(missed),
         "active_minutes": _minutes(active_iv),
-        "ai_minutes": _minutes(ai_iv),
+        "ai_minutes": _minutes(ai_iv),  # agents time: wall-clock while any agent ran
+        "ai_my_minutes": _minutes([iv for iv in (_clip(day, a, b) for a, b in my_ai_iv) if iv]),
+        "agent_minutes_total": round(sum((b - a).total_seconds() for e in sessions
+                                         for a, b in merge_intervals([(_dt(x), _dt(y)) for x, y in e.meta.get("spans", [])]))
+                                     / 60),  # summed over sessions: parallel agents count each
+        "agent_unattended_minutes": _minutes(subtract(ai_iv, active_iv)),  # agents ran, I did not
+        "actions_while_away": sum(1 for e in mine if e.kind not in session_k | meeting_k and away(e)),
         "ai_sessions": count("session", cls=AI),
-        "ai_prompts": sum(e.meta.get("n_prompts", 0) for e in events if e.kind in session_k),
+        "ai_sessions_automated": sum(1 for e in sessions if e.meta.get("automated")),
+        "ai_prompts": sum(e.meta.get("n_prompts", 0) for e in sessions),  # typed by me
+        "ai_agent_prompts": sum(e.meta.get("n_agent_prompts", 0) for e in sessions),
         "messages_sent": count("sent", cls=MESSENGER),
         "emails_sent": count("sent", cls=MAIL),
         "emails_received": count("received", cls=MAIL),
@@ -190,12 +216,20 @@ def compute_stats(day: Day, events: list[Event], now: datetime | None = None,
         "by_source": dict(by_source),
         "workstreams": {k: v for k, v in sorted(streams.items(), key=lambda kv: -len(kv[1]))},
     }
+    if presence:
+        out["mac_minutes"] = _minutes([iv for iv in (_clip(day, a, b) for a, b in mac_iv) if iv])
     # Token usage of AI sessions (only when the session logs carried it: old caches stay unchanged).
     ai = aggregate_day(events)
     if ai:
         out.update(ai_tokens=ai["tokens"], ai_weighted=ai["weighted"], ai_cache_hit=ai["cache_hit"],
                    ai_cost_usd=ai["cost_usd"], ai_signals=len(ai["signals"]), ai_usage=ai)
     return out
+
+
+def _my_spans(e: Event) -> list[tuple[datetime, datetime]]:
+    """My intervals in an AI session; caches older than meta.my_spans: the agent's spans."""
+    raw = e.meta["my_spans"] if "my_spans" in e.meta else e.meta.get("spans", [])
+    return [(_dt(a), max(_dt(b), _dt(a) + timedelta(minutes=1))) for a, b in raw]
 
 
 def skipped(e: Event) -> bool:

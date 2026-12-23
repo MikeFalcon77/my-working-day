@@ -28,7 +28,7 @@
   <section class="card">
     <h2>Day timeline</h2>
     <div class="tl-wrap"><svg id="timeline" role="img" aria-label="Timeline of events by source"></svg></div>
-    <div class="it-ws" style="margin:6px 0 0">Big dots are my actions; small pale dots are context (notifications, announcements, actions by others). Meetings: solid bar means I was in the Teams call (actual time), hatched means attendance can't be checked (Zoom etc.), dashed outline means I was not there or declined.</div>
+    <div class="it-ws" style="margin:6px 0 0">Big dots are my actions; small pale dots are context (notifications, announcements, actions by others). Meetings: solid bar means I was in the Teams call (actual time), hatched means attendance can't be checked (Zoom etc.), dashed outline means I was not there or declined. AI sessions: pale bar is when the agent ran, solid bar is my own time in it (around my prompts); a dashed outline marks a session started without me (script, workflow, subagent). Mac activity: when I used the keyboard or mouse.</div>
   </section>
 
   <section class="grid2">
@@ -116,7 +116,8 @@ if (S._meta) $('hdr-model').textContent = `summary: ${S._meta.model}`;
 $('headline').textContent = S.headline || 'No summary (--llm none or LLM error)';
 const allocTotal = (S.time_allocation || []).reduce((a, x) => a + (x.minutes || 0), 0);
 $('totals').innerHTML =
-  `<span title="Union of time spans, nothing counted twice: AI sessions, confirmed calls, work page views, ~3 min for each of my actions">Active time (from data): <b>${fmtMin(st.active_minutes || 0)}</b></span>` +
+  `<span title="My own time, nothing counted twice: minutes around the prompts I typed in AI sessions, confirmed calls, work page views, ~3 min for each of my actions. Time agents ran without me is not in it (see AI agents); desk actions while the computer slept are not either.">My active time: <b>${fmtMin(st.active_minutes || 0)}</b></span>` +
+  (st.mac_minutes != null ? `<span title="Keyboard/mouse use on this Mac (macOS power log): a check, includes non-work use">At the Mac: <b>${fmtMin(st.mac_minutes)}</b></span>` : '') +
   (allocTotal ? `<span title="Total of the Time split block — model estimate">Allocated (estimate): <b>${fmtMin(allocTotal)}</b></span>` : '') +
   (st.first_activity ? `<span>Day window: <b>${hm(st.first_activity)}–${hm(st.last_activity)}</b></span>` : '');
 $('srcchips').innerHTML = D.sources.map(s => `<span title="${esc(s.warnings.join('\n'))}"><span class="dot" style="background:${col(s.source)}"></span> ${esc(LABEL[s.source]||s.source)} <b class="status-${s.status}">${s.status === 'ok' ? '✓' : s.status === 'disabled' ? '—' : s.status === 'partial' ? '◐' : s.status === 'not_ready' ? '✕ not ready' : '✕'}</b></span>`).join('');
@@ -124,7 +125,10 @@ $('srcchips').innerHTML = D.sources.map(s => `<span title="${esc(s.warnings.join
 // ---------- KPIs
 const kpis = [
   ['Meetings (confirmed)', fmtMin(st.meeting_minutes), `${st.meetings_attended} attended · ${st.meetings_unknown} can't check` + (st.meeting_minutes_unknown ? ` (${fmtMin(st.meeting_minutes_unknown)})` : '') + (st.meetings_missed ? ` · ${st.meetings_missed} missed/declined` : '') + (st.meetings_upcoming ? ` · ${st.meetings_upcoming} still ahead` : '')],
-  ['AI agents', fmtMin(st.ai_minutes), `${st.ai_sessions} sessions · ${st.ai_prompts} prompts`],
+  ['AI agents', fmtMin(st.ai_minutes), st.agent_minutes_total == null
+    ? `${st.ai_sessions} sessions · ${st.ai_prompts} prompts`
+    : `agents ran (wall clock) · ${fmtMin(st.agent_minutes_total)} agent time in parallel · ${fmtMin(st.agent_unattended_minutes)} without me · ` +
+      `${st.ai_sessions} sessions (${st.ai_sessions_automated} automated) · ${st.ai_prompts} my prompts, ${fmtMin(st.ai_my_minutes)} of my time`],
   ['Code', `${st.commits}`, `my commits (git) · ${st.prs} PRs (${st.pr_actions ?? 0} actions` + (st.writes_via_agent ? `, ${st.writes_via_agent} via agents` : '') + ')'],
   [D.tracker_label || 'Issues', `${st.issues_touched}`, `issues created/changed/commented · ${st.issues_viewed||0} opened`],
   ['Messages', `${st.messages_sent}`, `mine (${((D.class_sources || {}).messenger || []).join(' + ')})` + (st.broadcasts ? ` · ${st.broadcasts} announcements shown apart` : '')],
@@ -264,8 +268,14 @@ function drawTimeline() {
           g += `<rect class="mark" data-id="${esc(e.id)}" x="${xa}" y="${y-7}" width="${w}" height="14" rx="4" fill="transparent" style="stroke:${laneCol(s)};stroke-width:1.5;stroke-dasharray:4 3"/>`;
         else if (att === 'unknown')
           g += `<rect class="mark" data-id="${esc(e.id)}" x="${xa}" y="${y-8}" width="${w}" height="16" rx="4" fill="url(#hatch-${s})"/>`;
+        else if (m.my_spans || m.asleep)  // an AI session: when the agent ran (light); presence: at the computer
+          g += `<rect class="mark" data-id="${esc(e.id)}" x="${xa}" y="${y-8}" width="${w}" height="16" rx="4" fill="${laneCol(s)}" fill-opacity="${m.asleep ? 0.45 : 0.18}"${m.automated ? ' style="stroke:' + laneCol(s) + ';stroke-dasharray:3 3"' : ''}/>`;
         else
           g += `<rect class="mark" data-id="${esc(e.id)}" x="${xa}" y="${y-8}" width="${w}" height="16" rx="4" fill="${laneCol(s)}" fill-opacity="${att ? 0.9 : 0.6}"/>`;
+      });
+      (m.my_spans || []).forEach(([a, b]) => {  // my own time in the session, on top
+        const xa = x(Math.max(toH(a), h0)), xb = x(Math.min(toH(b), h1)), w = Math.max(4, xb-xa);
+        g += `<rect class="mark" data-id="${esc(e.id)}" x="${xa}" y="${y-8}" width="${w}" height="16" rx="4" fill="${laneCol(s)}" fill-opacity="0.9"/>`;
       });
     });
     evs.filter(e => !((e.meta||{}).spans || e.end)).forEach(e => {

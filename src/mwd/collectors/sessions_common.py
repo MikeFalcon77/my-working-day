@@ -20,6 +20,9 @@ TAG_BLOCK_RE = re.compile(
 )
 COMMAND_RE = re.compile(r"<command-name>(.*?)</command-name>(?:.*?<command-args>(.*?)</command-args>)?", re.S)
 IDLE_GAP = timedelta(minutes=20)
+# My time in a session: each input of mine (prompt, interrupt, answer to a question) is a window of
+# [t - lead, t + tail] (reading the answer, typing, watching the start); windows closer than gap merge.
+MY_WINDOW = {"prompt_lead_min": 5, "prompt_tail_min": 1, "human_gap_min": 15}
 
 
 # Slash commands that configure the tool rather than ask for work.
@@ -108,6 +111,9 @@ class SessionAcc:
     last_answer: str | None = None
     agent_writes: list[tuple[datetime, str, str]] = field(default_factory=list)  # (ts, target, what)
     usage: Usage = field(default_factory=Usage)  # model calls and tool-result sizes, for meta.tokens
+    human: list[datetime] = field(default_factory=list)  # moments I gave input (prompt, interrupt, answer)
+    automated: bool = False  # started without me (headless run, subagent): agent work, not my time
+    agent_prompts: int = 0  # prompts that came from a script, an agent or the harness, not from me
 
     def note_command(self, ts: datetime | None, cmd: str) -> None:
         """A shell command that writes to a provider (gh pr comment …): asks each provider's agent_commands."""
@@ -142,11 +148,25 @@ class SessionAcc:
                 out.append((t, t))
         return out
 
-    def to_event(self, source: str, max_prompts: int) -> Event | None:
+    def my_spans(self, params: dict[str, Any] | None = None) -> list[tuple[datetime, datetime]]:
+        p = {**MY_WINDOW, **(params or {})}
+        lead, tail = timedelta(minutes=p["prompt_lead_min"]), timedelta(minutes=p["prompt_tail_min"])
+        gap = timedelta(minutes=p["human_gap_min"])
+        out: list[tuple[datetime, datetime]] = []
+        for t in sorted(self.human):
+            a, b = t - lead, t + tail
+            if out and a - out[-1][1] <= gap:
+                out[-1] = (out[-1][0], max(out[-1][1], b))
+            else:
+                out.append((a, b))
+        return out
+
+    def to_event(self, source: str, max_prompts: int, window: dict[str, Any] | None = None) -> Event | None:
         if not self.stamps or not (self.prompts or self.tool_counts):
             return None
         spans = self.spans()
         active_min = sum(max((b - a).total_seconds(), 60) for a, b in spans) / 60
+        mine = [] if self.automated else self.my_spans(window)
         project = Path(self.cwd).name if self.cwd else "?"
         prompts = self.prompts[:max_prompts]
         title = self.title or (clip(prompts[0][1], 120) if prompts else "(no prompt)")
@@ -167,9 +187,13 @@ class SessionAcc:
                 "project": project,
                 "branch": self.branch,
                 "model": self.model,
-                "n_prompts": len(self.prompts),
-                "active_minutes": round(active_min),
+                "n_prompts": len(self.prompts) - self.agent_prompts,
+                "n_agent_prompts": self.agent_prompts,
+                "automated": self.automated,
+                "active_minutes": round(active_min),  # when the agent ran (not my time: see my_spans)
                 "spans": [[to_local_iso(a), to_local_iso(b)] for a, b in spans],
+                "my_spans": [[to_local_iso(a), to_local_iso(b)] for a, b in mine],
+                "my_minutes": round(sum((b - a).total_seconds() for a, b in mine) / 60),
                 "tools": dict(sorted(self.tool_counts.items(), key=lambda kv: -kv[1])),
                 "files_changed": sorted(self.files)[:60],
                 "links": sorted(self.links),
